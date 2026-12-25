@@ -1,0 +1,69 @@
+{
+  "image": "sample_1_preprocessed.png",
+  "candidate": "final.txt",
+  "models": {
+    "blind": "anthropic/claude-haiku-5.5",
+    "forensic": "anthropic/claude-haiku-5.5",
+    "judge": "anthropic/claude-haiku-5.5"
+  },
+  "model_profile": "lite",
+  "current_score_10": 4.0,
+  "current_estimated_wer": 0.45,
+  "final_score_10": 6.0,
+  "final_estimated_wer": 0.25,
+  "estimated_wer_warning": "Model estimate only; use --reference for exact WER.",
+  "rationale": "Candidate A has many unresolved placeholders and invented fragments, and it mislabels the witness lines. The synthesis keeps the legible header, amount, party names, dates, and clause numbering, and marks gaps where the handwriting is not clear. Several words (party surname spellings, place names, witness names) remain uncertain at this resolution.",
+  "issues": [
+    "Header currency word: 'اسرائيلية' vs 'اسرائيل' is cut off in the image.",
+    "Party name 'سليمان' vs 'سلمان' and 'الخلص' vs 'الحلس' are uncertain at this resolution.",
+    "The name 'حماده محمد محمد' may be 'حمادة محمد محمود'; the last word is unclear.",
+    "The opening line of the operative text ('لقد تنص/تعاقد الطرفان') is not clearly legible.",
+    "The area in square meters after 'حوالي' is illegible.",
+    "The street name in clause 7 ('الجلاد' vs 'الحام') and the boundary names are uncertain.",
+    "The witness names in the signature block are only partly legible; the bottom-left note is largely unreadable.",
+    "Clauses 3 and 6 contain short spans that are uncertain and may be misread."
+  ],
+  "candidate_disagreement": {
+    "current_vs_blind_wer": 0.6289752650176679,
+    "current_vs_forensic_wer": 0.2967479674796748,
+    "blind_vs_forensic_wer": 0.5365853658536586
+  },
+  "line_counts": {
+    "current": 33,
+    "blind": 23,
+    "forensic": 24,
+    "final": 23
+  },
+  "final_lines": [
+    "٦٥٠٠ ليرة اسرائيلية",
+    "عقد اتفاقية بيع [غير واضح]",
+    "انه في يوم [غير واضح] ستة الاف وخمسمئة ليرة اسرائيلية لا غير",
+    "الفريق الاول : محمد محمود سليمان الرعد من الخلص محلة الشيخ",
+    "الفريق الثاني : صبحية حسن سعيد الزبير وولدها حماده محمد محمد [غير واضح] من قرية محمد الشيخ",
+    "[غير واضح] الطرفان على ما يلي :",
+    "١- يدفع الفريق الاول للفريق الثاني مبلغ (٦٥٠٠) ستة آلاف وخمسمئة ليرة اسرائيلية",
+    "لا غير وذلك بعد تسلم الفريق الثاني ما يملكه الفريق الاول في منطقة سيد الشامي من اراضي الحلس",
+    "٢- يسلم الفريق الثاني للفريق الاول الارض التي يملكها دون نزاع والتي باعها الفريق الاول الى ما آلت ملكيته اليه وتبلغ مساحتها حوالي [غير واضح] متر مربع وحدودها من الشمال والغرب ملك دياب محمود ومن الجنوب ملك محمد سعدي السديه ومن الشرق ملك دياب محمود ومحمد احمد ابو بكر البركة",
+    "٣- يجرد دفاتر هذا السند بصح الفريق الاول مالك شرعيا للارض وبدون معارض [غير واضح]",
+    "٤- على الفريق الثاني ان يتابع ذلك للفريق الاول من ملكية الارض لدى دوائر الطابو اذا طلب الفريق الاول منه ذلك",
+    "٥- يدفع الفريق الاول جميع الضرائب المتعلقة بتغيير ملكية الارض من اسم الفريق الثاني الى الفريق الاول",
+    "٦- يدفع كل فريق مبلغ ستة الاف ليرة اسرائيلية غرامة للفريق الاخر اذا اخل بما ورد في سند هذا الاتفاق",
+    "٧- لهذه الارض حدود معروفة متعارف عليها من ملك محمد سعدي السديه ثم من ملك زهري محمد ابو ارسينه حتى تصل الى شارع الجلاد وهو الذي يسمى (الجلاد)",
+    "جرى تحرير هذا العقد في اليوم الثاني عشر من شهر تموز ١٩٧٠م.",
+    "امام شهود عدول وهم شاهدين",
+    "شاهد [غير واضح]",
+    "شاهد ابو حماد الزيود",
+    "شاهد محمد سعيد [غير واضح]",
+    "شاهد زهري محمد موسى",
+    "توقيع او بصمه صبحيه حسن سعيد الزبير",
+    "توقيع حماده محمد محمد",
+    "شهد [غير واضح]"
+  ],
+  "original_image": "input/sample_1.jpg",
+  "evaluation_image": "log/sample_1/sample_1_preprocessed.png",
+  "selection": {
+    "accepted_retry": true,
+    "authoritative_output": "output/sample_1/final.txt",
+    "rule": "score must not decrease, estimated WER must not increase, and one must improve"
+  }
+}

@@ -1,0 +1,6 @@
+# Local preprocessing only; training/OCR dependencies belong to requirements.txt.
+huggingface_hub
+pyarrow>=21,<24
+pillow>=11,<13
+numpy>=2.1,<2.3
+opencv-python-headless>=4.10,<4.13

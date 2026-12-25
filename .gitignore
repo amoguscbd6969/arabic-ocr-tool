@@ -38,6 +38,8 @@ data*.zip
 *.safetensors
 models/
 kaggle/*
+!kaggle/finetune_crnn_ctc_kaggle.ipynb
+!kaggle/finetune_nuqta_kaggle.ipynb
 
 # Explicit local/private work areas
 private/

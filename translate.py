@@ -34,7 +34,7 @@ TRANSLATION_JUDGES = {
     "free": "openrouter/free",
     "lite": "anthropic/claude-haiku-5.5",
     "high": "anthropic/claude-haiku-5.5",
-    "max": "openai/gpt-6-astra-pro",
+    "max": "anthropic/claude-fable-5.2",
 }
 ACTIVE_MODEL_PROFILE = "free"
 JUDGE_MODEL = TRANSLATION_JUDGES[ACTIVE_MODEL_PROFILE]

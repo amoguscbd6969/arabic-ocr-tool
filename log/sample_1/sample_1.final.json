@@ -4,118 +4,15 @@
     "size": 187332,
     "mtime_ns": 1792206453602069400
   },
-  "model_profile": "free",
-  "document_type": "unclassified",
-  "classification_confidence": null,
-  "model_domain": "Arabic handwriting (SOURCE_A)",
+  "model_profile": "lite",
+  "document_type": "handwritten",
+  "classification_confidence": 0.97,
+  "remote_ocr_error": null,
+  "local_fallback": null,
   "models": {
-    "primary": "Fine-tuned ArabicOCR_KHATT (crnn_best.pt)",
-    "secondary": "Nuqta Arabic OCR 0.8B Q4",
-    "recheck": "nvidia/nemotron-3.5-super-vl:free"
-  },
-  "local_ocr": {
-    "engine": "Fine-tuned ArabicOCR_KHATT (crnn_best.pt)",
-    "lines": [
-      "نسط ونه . سن الافس ومسننه لدة امرا لا غير",
-      "ايد ادل : يحس بحم. سلمان الزعد من الخلير محلة الشر",
-      "أنبناني ب سى مسعيد الريد وولدها مادة غمد حنوط من اللير محت الشم2",
-      "ي لتاني الييات ي ما لى :-",
-      "اتع لة اا ي ن م فالن لية ارة ل",
-      "ايم ن دي تديولتي ا ي التي يك ن ن الي في لذذا",
-      "ا والت يلكنها إليه والي بلغمساحترا موإلى نض نوم والرانه في منطته من بلد ل",
-      "االنصاي والتي جدان المل , الغي من وباماددثه الماد رد ومن الحزم ن ك ل",
-      "االسلديه و من الزق مل دام 03 وحدأر ال بعن الفراكه.",
-      "ا . مجرد من هذ السند بصح الفرين الاول مال شرعباللاوم يتعدف كن ن , وبدمن",
-      "ل عى الينناي أن تجا للن الأدل من مكي للأض لدى دواز الابر إذا طب ل",
-      "اال م الدول منه ذلل.",
-      ".نم الين الادل جمع المصا . بب المنعنم بتعبد ملك الان من أسم الزن الثانخ م 2",
-      "اا نسر مر الدول",
-      "البيد في هدة بتتفام :أنفيدة ارا غان نيلأخر إذا اقريا 2",
-      "ا حيم وا شيه ض تعن م لعام وهو الييمى (الملاية م من من ل",
-      "اجى ترر هذا القد في الزم النائي عشرنن شررة نا ).2",
-      "ا املم شدد عدول و الله خر ااهدمن",
-      "ا لن# وجاو -0",
-      "ا هموت# عيظمتري اية غذا",
-      "وسط",
-      ". #"
-    ],
-    "elapsed_seconds": 22.392470700084232,
-    "error": null,
-    "segmentation": "tiled_line_segmentation"
-  },
-  "nuqta_ocr": {
-    "engine": "Nuqta Arabic OCR 0.8B Q4",
-    "lines": [],
-    "elapsed_seconds": 17.15600129996892,
-    "error": "Nuqta repetition loop detected; candidate rejected",
-    "executable": "llama-mtmd-cli.exe",
-    "loop_detected": true
-  },
-  "diacritic_postprocess": {
-    "crnn": {
-      "text": "نسط ونه . سن الافس ومسننه لدة امرا لا غير\nايد ادل : يحس بحم. سلمان الزعد من الخلير محلة الشر\nأنبناني ب سى مسعيد الريد وولدها مادة غمد حنوط من اللير محت الشم2\nي لتاني الييات ي ما لى :-\nاتع لة اا ي ن م فالن لية ارة ل\nايم ن دي تديولتي ا ي التي يك ن ن الي في لذذا\nا والت يلكنها إليه والي بلغمساحترا موإلى نض نوم والرانه في منطته من بلد ل\nاالنصاي والتي جدان المل , الغي من وباماددثه الماد رد ومن الحزم ن ك ل\nاالسلديه و من الزق مل دام 03 وحدأر ال بعن الفراكه.\nا . مجرد من هذ السند بصح الفرين الاول مال شرعباللاوم يتعدف كن ن , وبدمن\nل عى الينناي أن تجا للن الأدل من مكي للأض لدى دواز الابر إذا طب ل\nاال م الدول منه ذلل.\n.نم الين الادل جمع المصا . بب المنعنم بتعبد ملك الان من أسم الزن الثانخ م 2\nاا نسر مر الدول\nالبيد في هدة بتتفام :أنفيدة ارا غان نيلأخر إذا اقريا 2\nا حيم وا شيه ض تعن م لعام وهو الييمى (الملاية م من من ل\nاجى ترر هذا القد في الزم النائي عشرنن شررة نا ).2\nا املم شدد عدول و الله خر ااهدمن\nا لن# وجاو -0\nا هموت# عيظمتري اية غذا\nوسط\n. #",
-      "accepted": true,
-      "status": "accepted_unchanged",
-      "model": "nvidia/nemotron-3.5-super-vl:free",
-      "error": null,
-      "elapsed_seconds": 5.9475903999991715
-    },
-    "nuqta": null
-  },
-  "free_resolution": {
-    "lines": [
-      "نسط ونه . سن الافس ومسننه لدة امرا لا غير",
-      "ايد ادل : يحس بحم. سلمان الزعد من الخلير محلة الشر",
-      "أنبناني ب سى مسعيد الريد وولدها مادة غمد حنوط من اللير محت الشم2",
-      "ي لتاني الييات ي ما لى :-",
-      "اتع لة اا ي ن م فالن لية ارة ل",
-      "ايم ن دي تديولتي ا ي التي يك ن ن الي في لذذا",
-      "ا والت يلكنها إليه والي بلغمساحترا موإلى نض نوم والرانه في منطته من بلد ل",
-      "االنصاي والتي جدان المل , الغي من وباماددثه الماد رد ومن الحزم ن ك ل",
-      "االسلديه و من الزق مل دام 03 وحدأر ال بعن الفراكه.",
-      "ا . مجرد من هذ السند بصح الفرين الاول مال شرعباللاوم يتعدف كن ن , وبدمن",
-      "ل عى الينناي أن تجا للن الأدل من مكي للأض لدى دواز الابر إذا طب ل",
-      "اال م الدول منه ذلل.",
-      ".نم الين الادل جمع المصا . بب المنعنم بتعبد ملك الان من أسم الزن الثانخ م 2",
-      "اا نسر مر الدول",
-      "البيد في هدة بتتفام :أنفيدة ارا غان نيلأخر إذا اقريا 2",
-      "ا حيم وا شيه ض تعن م لعام وهو الييمى (الملاية م من من ل",
-      "اجى ترر هذا القد في الزم النائي عشرنن شررة نا ).2",
-      "ا املم شدد عدول و الله خر ااهدمن",
-      "ا لن# وجاو -0",
-      "ا هموت# عيظمتري اية غذا",
-      "وسط",
-      ". #"
-    ],
-    "choices": [
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A",
-      "A"
-    ],
-    "accepted": false,
-    "status": "fallback_nuqta_unavailable",
-    "model": "nvidia/nemotron-3.5-super-vl:free",
-    "error": "Nuqta repetition loop detected; candidate rejected",
-    "elapsed_seconds": 0.0
+    "primary": "anthropic/claude-haiku-5.5",
+    "secondary": "openai/gpt-6-luna",
+    "recheck": "anthropic/claude-haiku-5.5"
   },
   "preprocessing": {
     "original_width": 1034,
@@ -159,255 +56,175 @@
   },
   "crop_route": {
     "attempted": false,
-    "selected": "tiled_line_segmentation",
-    "reason": "SOURCE_A CRNN-CTC and Nuqta run locally; OpenRouter free may edit combining marks and choose A/B blocks only"
+    "selected": "full",
+    "reason": "crop OCR disabled for handwritten page"
   },
-  "detected_line_bands": 22,
-  "free_alignment_mode": "crnn_fallback",
-  "aligned_blocks": [
-    {
-      "a": "نسط ونه . سن الافس ومسننه لدة امرا لا غير",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ايد ادل : يحس بحم. سلمان الزعد من الخلير محلة الشر",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "أنبناني ب سى مسعيد الريد وولدها مادة غمد حنوط من اللير محت الشم2",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ي لتاني الييات ي ما لى :-",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "اتع لة اا ي ن م فالن لية ارة ل",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ايم ن دي تديولتي ا ي التي يك ن ن الي في لذذا",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا والت يلكنها إليه والي بلغمساحترا موإلى نض نوم والرانه في منطته من بلد ل",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "االنصاي والتي جدان المل , الغي من وباماددثه الماد رد ومن الحزم ن ك ل",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "االسلديه و من الزق مل دام 03 وحدأر ال بعن الفراكه.",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا . مجرد من هذ السند بصح الفرين الاول مال شرعباللاوم يتعدف كن ن , وبدمن",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ل عى الينناي أن تجا للن الأدل من مكي للأض لدى دواز الابر إذا طب ل",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "اال م الدول منه ذلل.",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": ".نم الين الادل جمع المصا . بب المنعنم بتعبد ملك الان من أسم الزن الثانخ م 2",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "اا نسر مر الدول",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "البيد في هدة بتتفام :أنفيدة ارا غان نيلأخر إذا اقريا 2",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا حيم وا شيه ض تعن م لعام وهو الييمى (الملاية م من من ل",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "اجى ترر هذا القد في الزم النائي عشرنن شررة نا ).2",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا املم شدد عدول و الله خر ااهدمن",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا لن# وجاو -0",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "ا هموت# عيظمتري اية غذا",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": "وسط",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    },
-    {
-      "a": ". #",
-      "b": "",
-      "status": "single_source",
-      "similarity": 0.0
-    }
-  ],
+  "detected_line_bands": 31,
   "lines": [
     {
-      "text": "نسط ونه . سن الافس ومسننه لدة امرا لا غير",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: ٦٥٠٠ ليرة اسرائيلية | B: ٦٥٠٠ ليرة سورية]]",
+      "flag": "unresolved",
+      "similarity": 0.8235
     },
     {
-      "text": "ايد ادل : يحس بحم. سلمان الزعد من الخلير محلة الشر",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: عقد انتقاله بيع [غير واضح] | B: عقد اتفاق بين [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.84
     },
     {
-      "text": "أنبناني ب سى مسعيد الريد وولدها مادة غمد حنوط من اللير محت الشم2",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: [غير واضح] ستة الاف وخمسمئة ليرة اسرائيلية لا غير | B: [غير واضح] هذا العقد بين [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.4524
     },
     {
-      "text": "ي لتاني الييات ي ما لى :-",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "فريق اول: محمي محمود سلمان الرعد من الخلص محلة الشيخ",
+      "flag": "single_source_a",
+      "similarity": 0.2778
     },
     {
-      "text": "اتع لة اا ي ن م فالن لية ارة ل",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: فريق ثاني: صبحه حسن سعيد الزبير وولدها حماده محمد محمد [غير واضح] من قرية محمد الشيخ | B: فريق ثاني: [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.4
     },
     {
-      "text": "ايم ن دي تديولتي ا ي التي يك ن ن الي في لذذا",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: [غير واضح] المرتبان [غير واضح] | B: [غير واضح] الطرفان على ما يلي:]]",
+      "flag": "unresolved",
+      "similarity": 0.6
     },
     {
-      "text": "ا والت يلكنها إليه والي بلغمساحترا موإلى نض نوم والرانه في منطته من بلد ل",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "١- يدفع الفريق الأول للفريق الثاني مبلغ ٦٥٠٠ ليرة سورية",
+      "flag": "single_source_b",
+      "similarity": 0.6622
     },
     {
-      "text": "االنصاي والتي جدان المل , الغي من وباماددثه الماد رد ومن الحزم ن ك ل",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "لا غير وذلك [غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "االسلديه و من الزق مل دام 03 وحدأر ال بعن الفراكه.",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: لا غير وذلك مقابل تسليم الفريق الثاني ما يملكه الفريق الاول في [غير واضح] قرية سعيد الشامي [غير واضح] | B: ٢- [غير واضح] الفريق الثاني [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.4604
     },
     {
-      "text": "ا . مجرد من هذ السند بصح الفرين الاول مال شرعباللاوم يتعدف كن ن , وبدمن",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: ٣- يسلم الفريق الثاني للفريق الاول الارض التي يملكها دون نزاع والتي باعها الفريق الاول الى ما آلت ملكيته اليه وتبلغ مساحتها حوالي [غير واضح] متر مربع وهي حدودها من الشمال والغرب والجنوب على محمد سعيد السديه ومن الشرق على دباب محمود ومحمد احمد ابو بكر البركة | B: [غير واضح] وذلك [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.1413
     },
     {
-      "text": "ل عى الينناي أن تجا للن الأدل من مكي للأض لدى دواز الابر إذا طب ل",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "٣- [غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "اال م الدول منه ذلل.",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": ".نم الين الادل جمع المصا . بب المنعنم بتعبد ملك الان من أسم الزن الثانخ م 2",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: ٤- يجرد دفاتر هذا السند بصح الفريق الاول مالك شرعيا للارض وبدون معارض [غير واضح] | B: ٤- [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.2796
     },
     {
-      "text": "اا نسر مر الدول",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "البيد في هدة بتتفام :أنفيدة ارا غان نيلأخر إذا اقريا 2",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "٥- [غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "ا حيم وا شيه ض تعن م لعام وهو الييمى (الملاية م من من ل",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "اجى ترر هذا القد في الزم النائي عشرنن شررة نا ).2",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "٥- على الفريق الثاني ان يتابع ذلك للفريق الاول من ملكية الارض لدى دوائر الطابو اذا طلب الفريق الاول منه ذلك",
+      "flag": "single_source_a",
+      "similarity": 0.0
     },
     {
-      "text": "ا املم شدد عدول و الله خر ااهدمن",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "٦- يدفع الفريق الاول جميع الضرائب المتعلقة بتغيير ملكية الارض من اسم الفريق الثاني الى الفريق الاول",
+      "flag": "single_source_a",
+      "similarity": 0.1607
     },
     {
-      "text": "ا لن# وجاو -0",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": "ا هموت# عيظمتري اية غذا",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[[UNRESOLVED | A: ٧- يدفع كل فريق مبلغ [غير واضح] ستة الاف ليرة اسرائيلية غرامة للفريق الاخر اذا اخل بما ورد في سند هذا الاتفاق | B: ٧- [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.2131
     },
     {
-      "text": "وسط",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
     },
     {
-      "text": ". #",
-      "flag": "free_fallback",
-      "similarity": 1.0
+      "text": "٨- لهذه الارض حدود معروفة متران من ملك محمد سعدي السديه ثم ممر ضيق محمد ابو ارسينه حتى تصل الى شارع الجلاد وهو الذي يسمى (الجلاد)",
+      "flag": "single_source_a",
+      "similarity": 0.0
+    },
+    {
+      "text": "جرى تحرير هذا العقد في اليوم الثاني عشر من شهر تموز ١٩٧٠م",
+      "flag": "single_source_a",
+      "similarity": 0.5
+    },
+    {
+      "text": "[غير واضح]",
+      "flag": "single_source_b",
+      "similarity": 0.0
+    },
+    {
+      "text": "شاهد",
+      "flag": "single_source_b",
+      "similarity": 0.0
+    },
+    {
+      "text": "شاهد",
+      "flag": "single_source_b",
+      "similarity": 0.0
+    },
+    {
+      "text": "[[UNRESOLVED | A: امام شهود عدول وهم شهود | B: شاهد]]",
+      "flag": "unresolved",
+      "similarity": 0.2222
+    },
+    {
+      "text": "[[UNRESOLVED | A: شاهد [غير واضح] | B: [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.8
+    },
+    {
+      "text": "[[UNRESOLVED | A: شاهد [غير واضح] | B: [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.8
+    },
+    {
+      "text": "[[UNRESOLVED | A: شاهد [غير واضح] | B: [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.8
+    },
+    {
+      "text": "توقيع الفريق الثاني صبحه حسن سعيد الزبير",
+      "flag": "single_source_a",
+      "similarity": 0.0
+    },
+    {
+      "text": "توقيع حماده محمد محمد",
+      "flag": "single_source_a",
+      "similarity": 0.0
+    },
+    {
+      "text": "[[UNRESOLVED | A: شهد [غير واضح] | B: [غير واضح]]]",
+      "flag": "unresolved",
+      "similarity": 0.8333
     }
   ]
 }

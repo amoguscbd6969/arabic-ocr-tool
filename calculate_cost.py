@@ -14,6 +14,11 @@ PRICES_PER_MILLION_USD = {
     "anthropic/claude-opus-5.5": {"input": 4.00, "output": 20.00},
     "openai/gpt-6-luna": {"input": 0.10, "output": 0.50},
     "openai/gpt-6-astra-pro": {"input": 10.00, "output": 50.00},
+    "meta/muse-ember": {"input": 0.10, "output": 0.50},
+    "google/gemini-4-carbon": {"input": 2.00, "output": 10.00},
+    "anthropic/claude-fable-5.2": {"input": 8.00, "output": 40.00},
+    "deepseek/deepseek-v4.1-flash": {"input": 0.022, "output": 0.40},
+    "inclusionai/ling-3.0-flash-vl": {"input": 0.06, "output": 0.18},
     "nvidia/nemotron-3.5-super-vl:free": {"input": 0.0, "output": 0.0},
     "thinkingmachines/inkling:free": {"input": 0.0, "output": 0.0},
     "google/gemma-4-26b-a4b-it:free": {"input": 0.0, "output": 0.0},
@@ -25,7 +30,7 @@ PRICES_PER_MILLION_USD = {
     "nvidia/nemotron-3-super-120b-a12b:free": {"input": 0.0, "output": 0.0},
     "openrouter/free": {"input": 0.0, "output": 0.0},
 }
-PRICES_AS_OF = "2026-10-17"
+PRICES_AS_OF = "2026-11-13"
 
 
 def _number(value: Any) -> float | None:
