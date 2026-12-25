@@ -2,7 +2,9 @@
 
 # Arabic OCR Pipeline
 
-Arabic OCR Pipeline là công cụ nhận dạng văn bản tiếng Ả Rập từ ảnh và tài liệu hỗn hợp. Các profile có phí kết hợp tiền xử lý ảnh kiểu máy quét tài liệu, nhiều vision-language model qua OpenRouter, so sánh chéo hai bản OCR, kiểm tra lại các dòng bất đồng và evolutionary prompting. Profile `--free` so sánh hai ứng viên local từ CRNN-CTC và Nuqta 0.8B; các text model miễn phí trên OpenRouter chỉ được chỉnh dấu kết hợp và chọn A/B khi resolve.
+Arabic OCR Pipeline là công cụ nhận dạng văn bản tiếng Ả Rập từ ảnh và tài liệu hỗn hợp. Các profile có phí kết hợp tiền xử lý ảnh kiểu máy quét tài liệu, nhiều vision-language model qua OpenRouter, so sánh chéo hai bản OCR, kiểm tra lại các dòng bất đồng và evolutionary prompting.
+
+Profile --free dùng model thị giác online làm A và Nuqta LoRA đã fine-tune làm B. Route lần lượt là Nemotron 3.5 Super VL, Gemma 4 31B và openrouter/free. Khi tất cả lỗi, CRNN-CTC thay A. Dòng bất đồng offline ưu tiên Nuqta nếu có và mang cờ local_unverified. Pipeline bỏ đánh giá online khi các route đã lỗi.
 
 Công cụ hỗ trợ:
 
@@ -39,7 +41,7 @@ OPENROUTER_API_KEY=sk-or-v1-...
 
 LibreOffice hoặc Microsoft Office + `pywin32` chỉ cần khi chuyển đổi định dạng Office cũ hoặc render toàn trang Office. Việc trích xuất và render PDF dùng trực tiếp PyMuPDF nên không cần Poppler. Lần đầu dịch local, Transformers sẽ tải các model Helsinki-NLP rồi lưu vào cache cho những lần sau.
 
-Profile `--free` dùng `arabicocr-khatt` và Nuqta Arabic OCR 0.8B Q4 qua `llama.cpp`. Chương trình ưu tiên checkpoint fine-tune CRNN trong `models/`. Trên Windows, cài llama.cpp bằng `winget install --id ggml.llamacpp --exact`; lần đầu Nuqta sẽ tải và cache GGUF. Có thể cấu hình `NUQTA_LLAMA_CLI`, `NUQTA_TIMEOUT` và `NUQTA_OFFLINE=1`. Nếu Nuqta lặp sau các dòng hoàn chỉnh, phần đuôi lặp bị bỏ và prefix hợp lệ vẫn được align với CRNN; chỉ loop trước khi có text dùng được, timeout hoặc output rỗng mới fallback hoàn toàn về CRNN.
+Nuqta cần adapter_config.json và adapter_model.safetensors trong models/nuqta-finetuned hoặc NUQTA_ADAPTER_DIR. Cài requirements.txt gồm PEFT và Accelerate. CRNN ưu tiên models/arabicocr-khatt-finetuned/crnn_best.pt và nhận ARABICOCR_KHATT_CHECKPOINT.
 
 ### 1.2 Cú pháp tổng quát
 
@@ -100,17 +102,19 @@ python main.py report.pdf --document-mode full-ocr
 
 | Profile | Mục tiêu | Model điển hình |
 |---|---|---|
-| `--free` | Hai OCR local + resolve miễn phí có ràng buộc | ArabicOCR_KHATT, Nuqta 0.8B Q4, các text model OpenRouter miễn phí |
-| `--lite` (mặc định) | Chi phí thấp, mặc định | Claude Haiku 5.5 và GPT-6 Luna |
-| `--high` | Chất lượng cao như pipeline ban đầu | Haiku/Luna cho tác vụ nhẹ, Sonnet 5.5 cho OCR khó, Opus 5.5 để adjudicate |
-| `--max` | Chất lượng cao nhất, chi phí cao | Claude Opus 5.5 và GPT-6 Astra Pro |
+| `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
+| `--lite` (mặc định) | Chi phí thấp, mặc định | Claude Haiku 5.5 làm OCR chính, GPT-6 Luna làm OCR phụ |
+| `--high` | Chất lượng cao | Claude Haiku 5.5 cho tác vụ nhẹ, GPT-6 Luna làm OCR phụ, Sonnet 5.5 cho OCR khó, Opus 5.5 để phân xử |
+| `--max` | Chất lượng cao nhất, chi phí cao | Gemini 4 Carbon và Claude Fable 5.2 |
 
-Các cờ profile loại trừ lẫn nhau. Với `--free`, A là CRNN-CTC và B là Nuqta 0.8B Q4. Các model OpenRouter miễn phí chỉ có thể chỉnh dấu của từng bản rồi trả danh sách lựa chọn A/B cho các block đã align local; chương trình chép nguyên văn ứng viên được chọn nên resolver không thể tự viết bản thứ ba. Prefix hoàn chỉnh trước loop của Nuqta vẫn được dùng như candidate partial; output không dùng được, timeout hoặc rỗng mới fallback hoàn toàn về CRNN. Nếu CRNN lỗi, lệnh dừng thay vì gọi vision API.
+Các profile lite và high dùng GPT-6 Luna làm OCR phụ. Ling 3.0 Flash VL đã ngừng phục vụ. Xem OpenRouter để biết giá hiện tại và calculate_cost.py để xem ước tính.
+
+Profile --free dùng model thị giác online làm A và Nuqta LoRA đã fine-tune làm B. Route lần lượt là Nemotron 3.5 Super VL, Gemma 4 31B và openrouter/free. Khi tất cả lỗi, CRNN-CTC thay A. Dòng bất đồng offline ưu tiên Nuqta nếu có và mang cờ local_unverified. Pipeline bỏ đánh giá online khi các route đã lỗi.
 
 Chọn nhanh theo nhu cầu:
 
 - Không truyền profile: dùng `--lite`, phù hợp cho phần lớn trường hợp.
-- Không muốn tốn phí vision OCR: dùng `--free`; pipeline gọi một lượt text API miễn phí cho mỗi candidate hợp lệ và thêm một lượt resolve khi có cả hai candidate.
+- Profile --free dùng model thị giác online làm A và Nuqta LoRA đã fine-tune làm B. Route lần lượt là Nemotron 3.5 Super VL, Gemma 4 31B và openrouter/free. Khi tất cả lỗi, CRNN-CTC thay A. Dòng bất đồng offline ưu tiên Nuqta nếu có và mang cờ local_unverified. Pipeline bỏ đánh giá online khi các route đã lỗi.
 - Tài liệu khó hoặc cần độ chính xác cao hơn: dùng `--high`.
 - Chỉ dùng `--max` cho tài liệu quan trọng sau khi đã ước lượng chi phí.
 
@@ -129,7 +133,7 @@ OCR nhanh hơn bằng cách bỏ hai retry prompt và bước visual adjudicatio
 python main.py sample_1.jpg --lite --no-evolve
 ```
 
-Chế độ này giảm API call nhưng có thể giảm chất lượng khi hai bản OCR ban đầu bất đồng. `--free` luôn bỏ evolution nên không cần thêm `--no-evolve`; hai lượt chỉnh dấu và một lượt resolve vẫn chạy.
+Dùng --no-evolve để bỏ đánh giá evolutionary cho mọi profile. Số call phụ thuộc phân loại, crop, recheck và evolution. Hai bản thô lưu ở *_modelA.txt và *_modelB.txt. Báo cáo .final.json ghi remote_ocr_error, local_fallback và cờ từng dòng.
 
 Chỉ xem ảnh sau preprocessing, hoàn toàn không gọi API:
 
@@ -177,7 +181,7 @@ python main.py report.pdf --document-mode mixed --lite `
 
 | Tùy chọn | Ý nghĩa |
 |---|---|
-| `--free`, `--lite`, `--high`, `--max` | Chọn profile OCR; mặc định `lite` |
+| `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
 | `--no-evolve` | Bỏ blind pass, forensic pass và final adjudication |
 | `--preprocess-only` | Chỉ tạo ảnh đã xử lý và report, không OCR |
 | `--document-mode mixed` | Trích xuất chữ đánh máy, chỉ OCR ảnh/scan |
@@ -354,7 +358,7 @@ Baseline, retry, quyết định và lý do đều được giữ trong `log/` �
 
 #### Bước 8: Cost accounting và khả năng phục hồi
 
-Mọi API response được gom usage theo model. Khi cả hai candidate local thành công, `--free` tạo ba lượt text API miễn phí: chỉnh dấu CRNN, chỉnh dấu Nuqta và resolve A/B. Hai bản thô nằm trong `*_modelA.txt`, `*_modelB.txt`; hai bản đã kiểm tra dấu và kết quả chọn nằm trong `*_modelA_diacritized.txt`, `*_modelB_diacritized.txt`, `*_resolved.txt`.
+Dùng --no-evolve để bỏ đánh giá evolutionary cho mọi profile. Số call phụ thuộc phân loại, crop, recheck và evolution. Hai bản thô lưu ở *_modelA.txt và *_modelB.txt. Báo cáo .final.json ghi remote_ocr_error, local_fallback và cờ từng dòng.
 
 ## 3. Phần 2 - Dịch
 
@@ -495,7 +499,7 @@ Các hướng tiếp theo:
 
 - **Không coi output là bản sao pháp lý đã được chứng thực.** Tên người, địa danh, số tiền, ngày tháng, điều khoản, chữ viết tay, con dấu và chữ ký phải được đối chiếu với tài liệu gốc bởi người biết tiếng Ả Rập.
 - **Chọn đúng document mode.** `mixed` là lựa chọn mặc định cho PDF/Office có text layer tốt; `full-ocr` phù hợp với bản scan hoặc text layer sai nhưng sẽ chậm và tốn nhiều API call hơn.
-- **`--free` vẫn phụ thuộc domain.** CRNN phù hợp chữ viết tay gần SOURCE_A; Nuqta rộng hơn nhưng có thể loop trên handwriting khó. Các dòng hoàn chỉnh trước loop vẫn được giữ làm candidate partial, còn phần đuôi lặp bị loại. OpenRouter chỉ chỉnh dấu hoặc chọn A/B, không nhìn ảnh và không tạo ứng viên thứ ba.
+- Profile --free dùng model thị giác online làm A và Nuqta LoRA đã fine-tune làm B. Route lần lượt là Nemotron 3.5 Super VL, Gemma 4 31B và openrouter/free. Khi tất cả lỗi, CRNN-CTC thay A. Dòng bất đồng offline ưu tiên Nuqta nếu có và mang cờ local_unverified. Pipeline bỏ đánh giá online khi các route đã lỗi.
 - **Dấu nguyên âm và exact WER là hai mục tiêu khác nhau.** Ground truth SOURCE_A thường không có tashkeel, nên thêm dấu đúng vẫn có thể làm strict WER tăng. Khi so checkpoint, hãy chuẩn hóa reference và candidate theo cùng chính sách dấu.
 - **`--translation-mode fast` chỉ miễn API cho bước dịch.** Nếu chưa có OCR cache, bước OCR trước đó vẫn gọi model theo profile đã chọn.
 - **Cache không được dùng cho mọi lệnh.** Chương trình chỉ tự phát hiện `final.txt` cũ khi có yêu cầu dịch. Một lệnh OCR thông thường sẽ tạo lại kết quả; dùng `--force-ocr` khi muốn chủ động bỏ cache trong luồng dịch.

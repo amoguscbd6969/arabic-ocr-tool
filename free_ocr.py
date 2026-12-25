@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import requests
-from PIL import Image
+from PIL import Image, ImageOps
 from dotenv import load_dotenv
 
 import calculate_cost
@@ -269,12 +269,110 @@ def _clean_nuqta_output(text: str) -> str:
     return "\n".join(line.strip() for line in text.splitlines() if line.strip())
 
 
+_NUQTA_ADAPTER_CACHE = None
+
+
+def _nuqta_line_canvas(image: Image.Image) -> Image.Image:
+    """Prepare line crops in the same compact canvas shape used for fine-tuning."""
+    gray = ImageOps.autocontrast(image.convert("L"))
+    box = gray.point(lambda pixel: 255 if pixel < 248 else 0).getbbox()
+    if box:
+        x0, y0, x1, y1 = box
+        gray = gray.crop((max(0, x0 - 8), max(0, y0 - 8), min(gray.width, x1 + 8), min(gray.height, y1 + 8)))
+    scale = min(2016 / gray.width, 224 / gray.height)
+    resized = gray.resize(
+        (max(1, round(gray.width * scale)), max(1, round(gray.height * scale))),
+        Image.Resampling.LANCZOS,
+    )
+    canvas = Image.new("L", (2048, 256), 255)
+    canvas.paste(resized, (2032 - resized.width, (256 - resized.height) // 2))
+    return canvas.resize((1024, 128), Image.Resampling.LANCZOS).convert("RGB")
+
+
+def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
+    """Run the saved Nuqta LoRA adapter on segmented page lines."""
+    global _NUQTA_ADAPTER_CACHE
+    import torch
+    import preprocess as document_preprocess
+    from peft import PeftModel
+    from transformers import AutoModelForMultimodalLM, AutoProcessor
+
+    started = time.perf_counter()
+    adapter_name = "Fine-tuned Nuqta Arabic OCR 0.8B (LoRA)"
+    config = json.loads((adapter / "adapter_config.json").read_text(encoding="utf-8"))
+    if not (adapter / "adapter_model.safetensors").is_file():
+        raise FileNotFoundError(f"Adapter weights missing: {adapter}")
+
+    if _NUQTA_ADAPTER_CACHE is None or _NUQTA_ADAPTER_CACHE[0] != adapter:
+        repo = os.getenv("NUQTA_BASE_MODEL", "SalahALHaismawi/Nuqta-Arabic-OCR-0.8B")
+        source = config.get("base_model_name_or_path", "").replace("\\", "/")
+        match = re.search(r"snapshots/([0-9a-f]{40})", source)
+        revision = os.getenv("NUQTA_BASE_REVISION") or (match.group(1) if match else None)
+        offline = os.getenv("NUQTA_OFFLINE", "").lower() in {"1", "true", "yes"}
+        device = os.getenv("NUQTA_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
+        dtype = torch.float16 if device.startswith("cuda") else torch.float32
+        processor = AutoProcessor.from_pretrained(repo, revision=revision, local_files_only=offline)
+        processor.tokenizer.padding_side = "left"
+        base = AutoModelForMultimodalLM.from_pretrained(
+            repo, revision=revision, dtype=dtype, attn_implementation="sdpa", local_files_only=offline,
+        )
+        model = PeftModel.from_pretrained(base, str(adapter)).to(device).eval()
+        model.config.use_cache = True
+        _NUQTA_ADAPTER_CACHE = (adapter, processor, model)
+
+    _, processor, model = _NUQTA_ADAPTER_CACHE
+    crops = _segment_tall_page(img.convert("RGB"))
+    lines, loop_detected = [], False
+    for index, crop in enumerate(crops, 1):
+        prepared = document_preprocess.preprocess_document(
+            crop, target_width=2000, apply_orientation=False,
+        ).image
+        messages = [{"role": "user", "content": [
+            {"type": "image"}, {"type": "text", "text": NUQTA_PROMPT},
+        ]}]
+        prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        inputs = processor(
+            images=[_nuqta_line_canvas(prepared)], text=[prompt], return_tensors="pt",
+        ).to(model.device)
+        with torch.inference_mode():
+            output = model.generate(
+                **inputs, do_sample=False,
+                max_new_tokens=int(os.getenv("NUQTA_LINE_MAX_TOKENS", "256")),
+                repetition_penalty=1.02,
+            )
+        text = processor.batch_decode(
+            output[:, inputs["input_ids"].shape[1]:], skip_special_tokens=True,
+        )[0]
+        text, loop = _truncate_repetition_loop(_clean_nuqta_output(text))
+        loop_detected |= loop
+        lines.extend(_clean_lines(text.splitlines()))
+        print(f"Nuqta LoRA line {index}/{len(crops)}", flush=True)
+
+    return NuqtaResult(
+        adapter_name, lines, time.perf_counter() - started,
+        error=None if lines else "Fine-tuned Nuqta returned no transcription",
+        executable="transformers+peft", loop_detected=loop_detected,
+        warning="Line crops use the local page segmenter; segmentation can affect accuracy.",
+    )
+
+
+def recognize_finetuned_nuqta(img: Image.Image) -> NuqtaResult:
+    adapter = Path(os.getenv("NUQTA_ADAPTER_DIR") or PROJECT_DIR / "models" / "nuqta-finetuned")
+    return _recognize_nuqta_adapter(img, adapter.expanduser().resolve())
+
+
 def recognize_nuqta(img: Image.Image) -> NuqtaResult:
     """Read one page with Nuqta and salvage complete lines before a loop."""
     started = time.perf_counter()
     executable = None
     temp_path = None
     try:
+        adapter = os.getenv("NUQTA_ADAPTER_DIR") or str(
+            PROJECT_DIR / "models" / "nuqta-finetuned"
+        )
+        adapter_path = Path(adapter).expanduser().resolve()
+        if adapter_path.is_dir():
+            return _recognize_nuqta_adapter(img, adapter_path)
         executable = _find_nuqta_executable()
         with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as handle:
             temp_path = Path(handle.name)

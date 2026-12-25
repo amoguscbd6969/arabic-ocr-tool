@@ -325,163 +325,6 @@ def process(
 
     paragraph_boxes, layout_quality = preprocess.detect_arabic_paragraphs(prepared)
 
-    if paid_ocr.ACTIVE_MODEL_PROFILE == "free":
-        # ArabicOCR_KHATT includes preprocessing calibrated for SOURCE_A. Feeding
-        # it our binarized preview can erase strokes, so recognize the raw page.
-        local_result = free_ocr.recognize_crnn(raw_img)
-        if local_result.error or not local_result.lines:
-            raise RuntimeError(
-                f"{free_ocr.CRNN_MODEL_NAME} failed: "
-                f"{local_result.error or 'no text returned'}"
-            )
-        crnn_raw = "\n".join(local_result.lines)
-        crnn_diacritics = free_ocr.correct_diacritics(
-            crnn_raw, source=free_ocr.CRNN_MODEL_NAME
-        )
-        nuqta_result = free_ocr.recognize_nuqta(raw_img)
-        nuqta_raw = "\n".join(nuqta_result.lines)
-        nuqta_diacritics = (
-            free_ocr.correct_diacritics(
-                nuqta_raw, source=free_ocr.NUQTA_MODEL_NAME
-            )
-            if nuqta_result.lines
-            else None
-        )
-
-        if nuqta_diacritics is not None:
-            crnn_lines = crnn_diacritics.text.splitlines()
-            nuqta_lines = nuqta_diacritics.text.splitlines()
-            line_count_gap = abs(len(crnn_lines) - len(nuqta_lines))
-            compatible_layout = line_count_gap <= max(
-                2, int(max(len(crnn_lines), len(nuqta_lines)) * 0.35)
-            )
-            if nuqta_result.loop_detected:
-                # A loop-guarded Nuqta result is an incomplete prefix. Align
-                # only its recovered lines; CRNN remains the sole source for
-                # the rest of the page instead of comparing whole documents.
-                blocks = align(crnn_lines, nuqta_lines)
-                alignment_mode = "partial_line_blocks"
-            elif compatible_layout:
-                blocks = align(crnn_lines, nuqta_lines)
-                alignment_mode = "line_blocks"
-            else:
-                # Nuqta commonly returns a whole page as one paragraph. Keep
-                # resolution constrained to choosing one complete transcript
-                # instead of treating that paragraph as an inserted line.
-                blocks = [
-                    {
-                        "a": crnn_diacritics.text,
-                        "b": nuqta_diacritics.text,
-                        "status": "whole_document_choice",
-                        "similarity": round(
-                            difflib.SequenceMatcher(
-                                None,
-                                norm(crnn_diacritics.text),
-                                norm(nuqta_diacritics.text),
-                            ).ratio(),
-                            4,
-                        ),
-                    }
-                ]
-                alignment_mode = "whole_document"
-            resolution = free_ocr.resolve_candidates(blocks)
-        else:
-            blocks = [
-                {"a": line, "b": "", "status": "single_source", "similarity": 0.0}
-                for line in crnn_diacritics.text.splitlines()
-            ]
-            alignment_mode = "crnn_fallback"
-            resolution = free_ocr.ResolutionResult(
-                crnn_diacritics.text.splitlines(),
-                ["A"] * len(blocks),
-                False,
-                "fallback_nuqta_unavailable",
-                error=nuqta_result.error,
-            )
-        final = [
-            {
-                "text": line,
-                "flag": "free_resolved" if resolution.accepted else "free_fallback",
-                "similarity": 1.0,
-            }
-            for line in resolution.lines
-        ]
-        (log_dir / f"{artifact_name}_modelA.txt").write_text(
-            crnn_raw, encoding="utf-8"
-        )
-        (log_dir / f"{artifact_name}_modelA_diacritized.txt").write_text(
-            crnn_diacritics.text, encoding="utf-8"
-        )
-        (log_dir / f"{artifact_name}_modelB.txt").write_text(
-            nuqta_raw, encoding="utf-8"
-        )
-        (log_dir / f"{artifact_name}_modelB_diacritized.txt").write_text(
-            nuqta_diacritics.text if nuqta_diacritics else "", encoding="utf-8"
-        )
-        (log_dir / f"{artifact_name}_resolved.txt").write_text(
-            "\n".join(resolution.lines), encoding="utf-8"
-        )
-        # Prevent artifacts from an older dual/evolutionary run looking current.
-        for stale_suffix in ("_diacritized.txt", "_draft.txt", "_retry.txt", ".mark.json"):
-            (log_dir / f"{artifact_name}{stale_suffix}").unlink(missing_ok=True)
-        output_path.write_text(
-            "\n".join(item["text"] for item in final), encoding="utf-8"
-        )
-        report = {
-            "input": report_path(image_path),
-            "source_signature": source_signature(image_path),
-            "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
-            "document_type": "unclassified",
-            "classification_confidence": None,
-            "model_domain": "Arabic handwriting (SOURCE_A)",
-            "models": {
-                "primary": free_ocr.CRNN_MODEL_NAME,
-                "secondary": free_ocr.NUQTA_MODEL_NAME,
-                "recheck": free_ocr.RESOLVER_MODEL,
-            },
-            "local_ocr": local_result.as_dict(),
-            "nuqta_ocr": nuqta_result.as_dict(),
-            "diacritic_postprocess": {
-                "crnn": crnn_diacritics.as_dict(),
-                "nuqta": (
-                    nuqta_diacritics.as_dict() if nuqta_diacritics else None
-                ),
-            },
-            "free_resolution": resolution.as_dict(),
-            "preprocessing": prepared.metadata,
-            "preprocessed_image": report_path(preprocessed_path),
-            "paragraph_detection": {
-                "quality": layout_quality.as_dict(),
-                "boxes": [box.as_dict() for box in paragraph_boxes],
-            },
-            "crop_route": {
-                "attempted": False,
-                "selected": local_result.segmentation,
-                "reason": (
-                    "SOURCE_A CRNN-CTC and Nuqta run locally; OpenRouter free "
-                    "may edit combining marks and choose A/B blocks only"
-                ),
-            },
-            "detected_line_bands": sum(
-                max(1, len(text.splitlines())) for text in resolution.lines
-            ),
-            "free_alignment_mode": alignment_mode,
-            "aligned_blocks": blocks,
-            "lines": final,
-        }
-        (log_dir / f"{artifact_name}.final.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        print(
-            f"{path}: classification=skipped; A={free_ocr.CRNN_MODEL_NAME}; "
-            f"B={free_ocr.NUQTA_MODEL_NAME}; {len(final)} lines; "
-            f"CRNN={local_result.elapsed_seconds:.2f}s; "
-            f"Nuqta={nuqta_result.elapsed_seconds:.2f}s; "
-            f"resolve={resolution.status}"
-        )
-        return output_path
-
-    # Do not leave a free-profile candidate looking current after a paid run.
     for free_suffix in (
         "_diacritized.txt",
         "_modelA_diacritized.txt",
@@ -489,24 +332,47 @@ def process(
         "_resolved.txt",
     ):
         (log_dir / f"{artifact_name}{free_suffix}").unlink(missing_ok=True)
-    classification = paid_ocr.classify_document(img)
-    primary_model = paid_ocr.select_primary_model(classification["type"])
-    print(
-        f"{path}: {classification['type']} "
-        f"(confidence {classification['confidence']:.0%}); primary={primary_model}"
-    )
-    if classification["type"] == "printed":
-        a, crop_route = paid_ocr.printed_ocr_with_optional_crops(
-            img, prepared, paragraph_boxes, layout_quality
+    classification = {"type": "unknown", "confidence": None}
+    remote_error = None
+    crnn = None
+    try:
+        classification = paid_ocr.classify_document(img)
+        primary_model = paid_ocr.select_primary_model(classification["type"])
+        print(
+            f"{path}: {classification['type']} "
+            f"(confidence {classification['confidence']:.0%}); primary={primary_model}"
         )
+        if classification["type"] == "printed":
+            a, crop_route = paid_ocr.printed_ocr_with_optional_crops(
+                img, prepared, paragraph_boxes, layout_quality
+            )
+        else:
+            a = paid_ocr.ocr(primary_model, img)
+            crop_route = {
+                "attempted": False,
+                "selected": "full",
+                "reason": f"crop OCR disabled for {classification['type']} page",
+            }
+    except paid_ocr.RemoteOCRUnavailable as exc:
+        if paid_ocr.ACTIVE_MODEL_PROFILE != "free":
+            raise
+        remote_error = str(exc)
+        print(f"Remote OCR unavailable. Using CRNN-CTC as model A: {exc}", flush=True)
+        crnn = free_ocr.recognize_crnn(raw_img)
+        a = crnn.lines
+        primary_model = crnn.engine
+        if crnn.error:
+            print(f"CRNN fallback unavailable: {crnn.error}", flush=True)
+        crop_route = {"attempted": False, "selected": "local_only", "reason": remote_error}
+    secondary_model = paid_ocr.MODEL_SECONDARY
+    if paid_ocr.ACTIVE_MODEL_PROFILE == "free":
+        nuqta = free_ocr.recognize_finetuned_nuqta(raw_img)
+        if not nuqta.lines:
+            raise RuntimeError("Fine-tuned Nuqta returned no transcription")
+        b = nuqta.lines
+        secondary_model = nuqta.engine
     else:
-        a = paid_ocr.ocr(primary_model, img)
-        crop_route = {
-            "attempted": False,
-            "selected": "full",
-            "reason": f"crop OCR disabled for {classification['type']} page",
-        }
-    b = paid_ocr.ocr(paid_ocr.MODEL_SECONDARY, img)
+        b = paid_ocr.ocr(secondary_model, img, prompt=paid_ocr.SECONDARY_OCR_PROMPT)
     (log_dir / f"{artifact_name}_modelA.txt").write_text("\n".join(a), encoding="utf-8")
     (log_dir / f"{artifact_name}_modelB.txt").write_text("\n".join(b), encoding="utf-8")
 
@@ -516,6 +382,13 @@ def process(
     final = []
     for ordinal, block in enumerate(blocks):
         base = {"similarity": block["similarity"]}
+        if remote_error:
+            # Keep both local candidates in logs. Nuqta supplies disputed text
+            # when no online visual judge is available.
+            text = block["b"] or block["a"]
+            flag = "local_agreed" if block["status"] == "agree" else "local_unverified"
+            final.append({"text": text, "flag": flag, **base})
+            continue
         if block["status"] == "agree":
             if random.random() < AUDIT_RATE:
                 result = paid_ocr.recheck(
@@ -562,9 +435,11 @@ def process(
         "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
         "document_type": classification["type"],
         "classification_confidence": classification["confidence"],
+        "remote_ocr_error": remote_error,
+        "local_fallback": crnn.as_dict() if crnn is not None else None,
         "models": {
             "primary": primary_model,
-            "secondary": paid_ocr.MODEL_SECONDARY,
+            "secondary": secondary_model,
             "recheck": paid_ocr.MODEL_RECHECK,
         },
         "preprocessing": prepared.metadata,
@@ -613,7 +488,20 @@ def evolve(
         log_dir.mkdir(parents=True, exist_ok=True)
     preprocessed_path = log_dir / f"{artifact_name}_preprocessed.png"
     evaluation_image = preprocessed_path if preprocessed_path.exists() else image_path
-    report = mark.run(evaluation_image, candidate_path)
+    if paid_ocr.ACTIVE_MODEL_PROFILE == "free":
+        for suffix in ("_retry.txt", "_draft.txt", ".mark.json"):
+            (log_dir / f"{artifact_name}{suffix}").unlink(missing_ok=True)
+        baseline_report = log_dir / f"{artifact_name}.final.json"
+        if json.loads(baseline_report.read_text(encoding="utf-8")).get("remote_ocr_error"):
+            print("Skipping remote evaluation; keeping local OCR fallback output.")
+            return candidate_path
+    try:
+        report = mark.run(evaluation_image, candidate_path)
+    except paid_ocr.RemoteOCRUnavailable as exc:
+        if paid_ocr.ACTIVE_MODEL_PROFILE != "free":
+            raise
+        print(f"Remote evaluation unavailable; keeping baseline: {exc}")
+        return candidate_path
     report["original_image"] = report_path(image_path)
     report["evaluation_image"] = report_path(evaluation_image)
 
@@ -640,8 +528,8 @@ def evolve(
     if accepted:
         candidate_path.write_text(retry_text, encoding="utf-8")
 
-    report_path = log_dir / f"{artifact_name}.mark.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    mark_report_path = log_dir / f"{artifact_name}.mark.json"
+    mark_report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
     print(
         f"{path}: evolved {report['current_score_10']:.1f}/10 -> "
@@ -651,7 +539,7 @@ def evolve(
     decision = "accepted retry" if accepted else "kept baseline"
     print(
         f"Selection: {decision}; final: {candidate_path}; draft: {draft_path}; "
-        f"retry: {retry_path}; report: {report_path}"
+        f"retry: {retry_path}; report: {mark_report_path}"
     )
     return candidate_path
 
@@ -733,7 +621,7 @@ def process_document(
         final_lines.append(annotation)
         final_lines.extend(selected_lines)
         summary.update({
-            "method": "ocr_with_evolution" if use_evolution else "ocr_baseline",
+            "method": "ocr_with_evolution" if use_evolution and (part_log_dir / f"{part_name}.mark.json").exists() else "ocr_baseline",
             "draft_lines": len(baseline_lines),
             "output_lines": len(selected_lines),
             "output_annotation": annotation,
@@ -786,12 +674,6 @@ def process_input(
 ) -> Path:
     """Dispatch a regular image or a supported document through the pipeline."""
     input_path = resolve_input_path(path)
-    if paid_ocr.ACTIVE_MODEL_PROFILE == "free" and use_evolution:
-        print(
-            f"{input_path}: evolutionary retry disabled for --free "
-            "(dual local OCR + constrained free resolver)"
-        )
-        use_evolution = False
     extension = input_path.suffix.lower()
     if extension not in convert.SUPPORTED_EXTENSIONS:
         supported = ", ".join(sorted(convert.SUPPORTED_EXTENSIONS))
@@ -853,9 +735,9 @@ def preprocess_only(path: str) -> Path:
     artifact_name = sanitize_artifact_name(input_path.stem)
     log_dir, _ = artifact_directories(input_path)
     output_path = log_dir / f"{artifact_name}_preprocessed.png"
-    report_path = log_dir / f"{artifact_name}.preprocess.json"
+    preprocess_report_path = log_dir / f"{artifact_name}.preprocess.json"
     result.image.save(output_path, format="PNG", optimize=True)
-    report_path.write_text(
+    preprocess_report_path.write_text(
         json.dumps(
             {
                 "input": report_path(input_path),
@@ -873,7 +755,7 @@ def preprocess_only(path: str) -> Path:
         encoding="utf-8",
     )
     print(f"Preprocessed image: {output_path}")
-    print(f"Preprocess report: {report_path}")
+    print(f"Preprocess report: {preprocess_report_path}")
     return output_path
 
 

@@ -3,7 +3,9 @@
 # Arabic OCR Pipeline
 [Project repositories link](https://github.com/amoguscbd6969/arabic-ocr-tool)
 
-Arabic OCR Pipeline extracts Arabic text from images and mixed documents. Paid profiles combine document-scanner-style preprocessing, multiple vision-language models through OpenRouter, independent OCR comparison, targeted rechecks, and evolutionary prompting. The `--free` profile compares local CRNN-CTC and Nuqta 0.8B candidates; free text models on OpenRouter may only edit their combining marks and choose A/B during resolution.
+Arabic OCR Pipeline extracts Arabic text from images and mixed documents. Paid profiles combine document-scanner-style preprocessing, multiple vision-language models through OpenRouter, independent OCR comparison, targeted rechecks, and evolutionary prompting.
+
+The free OCR profile uses online vision model A and fine-tuned Nuqta LoRA B. Routes are Nemotron 3.5 Super VL, Gemma 4 31B, then openrouter/free. CRNN-CTC replaces A if all routes fail. Offline disagreements prefer available Nuqta text and carry local_unverified flags. Remote evaluation is skipped after an outage.
 
 Supported capabilities:
 
@@ -40,7 +42,7 @@ OPENROUTER_API_KEY=sk-or-v1-...
 
 LibreOffice or Microsoft Office with `pywin32` is only needed for converting legacy Office formats or rendering complete Office pages. PDF extraction and rendering use PyMuPDF directly, so Poppler is not required. On first use, local translation downloads Helsinki-NLP models through Transformers and caches them.
 
-The `--free` OCR profile uses `arabicocr-khatt` and Nuqta Arabic OCR 0.8B Q4 through `llama.cpp`. It automatically prefers `models/arabicocr-khatt-finetuned/crnn_best.pt`, falls back to `FixFips/arabicocr-khatt`, and can use another checkpoint through `ARABICOCR_KHATT_CHECKPOINT`. Install llama.cpp on Windows with `winget install --id ggml.llamacpp --exact`; the first Nuqta run downloads and caches its GGUF model. Set `NUQTA_LLAMA_CLI`, `NUQTA_TIMEOUT`, or `NUQTA_OFFLINE=1` to override discovery, timeout, or network behavior. Each valid candidate receives a constrained free-model diacritic pass, followed by a free A/B resolver. If Nuqta loops after complete lines, the repeated suffix is removed and the usable prefix is aligned with CRNN; a loop before usable text, timeout, or empty result falls back to CRNN.
+Nuqta requires adapter_config.json and adapter_model.safetensors in models/nuqta-finetuned or NUQTA_ADAPTER_DIR. Install requirements.txt, including PEFT and Accelerate. CRNN prefers models/arabicocr-khatt-finetuned/crnn_best.pt and accepts ARABICOCR_KHATT_CHECKPOINT.
 
 ### 1.2 General syntax
 
@@ -96,17 +98,19 @@ python main.py report.pdf --document-mode full-ocr
 
 | Profile | Purpose | Typical models |
 |---|---|---|
-| `--free` | Two local OCR candidates + constrained free resolution | ArabicOCR_KHATT, Nuqta 0.8B Q4, free OpenRouter text models |
-| `--lite` (default) | Low-cost default | Claude Haiku 5.5 and GPT-6 Luna |
-| `--high` | Higher quality | Haiku/Luna for light tasks, Sonnet 5.5 for difficult OCR, Opus 5.5 for adjudication |
-| `--max` | Highest quality and cost | Claude Opus 5.5 and GPT-6 Astra Pro |
+| `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
+| `--lite` (default) | Low-cost default | Claude Haiku 5.5 primary and GPT-6 Luna secondary OCR |
+| `--high` | Higher quality | Claude Haiku 5.5 for light tasks, GPT-6 Luna as secondary OCR, Sonnet 5.5 for difficult OCR, Opus 5.5 for adjudication |
+| `--max` | Highest quality and cost | Gemini 4 Carbon and Claude Fable 5.2 |
 
-Profile flags are mutually exclusive. Under `--free`, candidate A is CRNN-CTC and candidate B is Nuqta 0.8B Q4. Free OpenRouter models may alter combining marks in each candidate, then return only an A/B choice for every locally aligned block. The program copies the chosen candidate verbatim, so the resolver cannot author a third transcription. A complete Nuqta prefix recovered before a loop remains eligible as a partial candidate; only an unusable, timed-out, or empty result falls back entirely to CRNN. If CRNN itself cannot run, the command stops instead of invoking a remote vision model.
+The lite and high profiles use GPT-6 Luna as secondary OCR. Ling 3.0 Flash VL has been retired. Consult OpenRouter for current prices and calculate_cost.py for estimates.
+
+The free OCR profile uses online vision model A and fine-tuned Nuqta LoRA B. Routes are Nemotron 3.5 Super VL, Gemma 4 31B, then openrouter/free. CRNN-CTC replaces A if all routes fail. Offline disagreements prefer available Nuqta text and carry local_unverified flags. Remote evaluation is skipped after an outage.
 
 Selection guide:
 
 - No profile flag: `--lite`, suitable for most cases.
-- No paid vision OCR: `--free`, best for images close to the SOURCE_A data domain; it makes one free text call per valid candidate plus an A/B resolver when both candidates exist.
+- The free OCR profile uses online vision model A and fine-tuned Nuqta LoRA B. Routes are Nemotron 3.5 Super VL, Gemma 4 31B, then openrouter/free. CRNN-CTC replaces A if all routes fail. Offline disagreements prefer available Nuqta text and carry local_unverified flags. Remote evaluation is skipped after an outage.
 - Difficult documents or higher accuracy: `--high`.
 - Important documents after estimating cost: `--max`.
 
@@ -125,7 +129,7 @@ Faster OCR by skipping the two retry prompts and visual adjudication:
 python main.py sample_1.jpg --lite --no-evolve
 ```
 
-This reduces API calls but may reduce quality when initial candidates disagree. `--free` always skips evolution, so `--no-evolve` is unnecessary; its two diacritic passes and A/B resolver still run.
+Use --no-evolve to skip evolutionary evaluation in any profile. API call count depends on classification, crops, rechecks and evolution. Raw candidates are saved in *_modelA.txt and *_modelB.txt. The .final.json report records remote_ocr_error, local_fallback and line flags.
 
 Generate only the preprocessed image, with no API calls:
 
@@ -177,7 +181,7 @@ python main.py report.pdf --free --translate vi --translation-profile lite
 
 | Option | Meaning |
 |---|---|
-| `--free`, `--lite`, `--high`, `--max` | Select OCR profile; default: `lite` |
+| `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
 | `--no-evolve` | Skip blind pass, forensic pass, and final adjudication |
 | `--preprocess-only` | Write the enhanced image and report without OCR |
 | `--document-mode mixed` | Extract typed text and OCR only images/scans |
@@ -312,7 +316,7 @@ The retry replaces the baseline only if its score is not lower, estimated WER is
 
 #### Step 8: Cost accounting and recovery
 
-API usage is aggregated per model. When both local candidates succeed, `--free` makes three zero-cost text calls: CRNN diacritics, Nuqta diacritics, and A/B resolution. Raw candidates are stored in `*_modelA.txt` and `*_modelB.txt`; guarded variants and the selected result use `*_modelA_diacritized.txt`, `*_modelB_diacritized.txt`, and `*_resolved.txt`.
+Use --no-evolve to skip evolutionary evaluation in any profile. API call count depends on classification, crops, rechecks and evolution. Raw candidates are saved in *_modelA.txt and *_modelB.txt. The .final.json report records remote_ocr_error, local_fallback and line flags.
 
 ## 3. Translation pipeline
 
@@ -413,7 +417,7 @@ Planned work includes human-reviewed ground truth, dedicated detectors for handw
 
 - **Do not treat output as a certified legal copy.** Verify names, places, money, dates, clauses, handwriting, seals, and signatures with the original and an Arabic reader.
 - **Choose the right document mode.** `mixed` is the default for files with a good text layer; `full-ocr` is slower and more expensive but helps with scans and broken text layers.
-- **`--free` remains strongest near the models' domains.** CRNN targets SOURCE_A-like handwriting; Nuqta targets broader Arabic documents but may loop on unclear handwriting. Complete lines before a detected loop are retained as a partial candidate, while the loop suffix is discarded. OpenRouter only edits diacritics or chooses A/B; it never performs vision OCR or invents a third candidate.
+- The free OCR profile uses online vision model A and fine-tuned Nuqta LoRA B. Routes are Nemotron 3.5 Super VL, Gemma 4 31B, then openrouter/free. CRNN-CTC replaces A if all routes fail. Offline disagreements prefer available Nuqta text and carry local_unverified flags. Remote evaluation is skipped after an outage.
 - **Diacritics and exact WER are different targets.** SOURCE_A references are commonly unvocalized, so adding correct vowel marks can increase strict WER. Use CER/WER on text normalized with the same diacritic policy when comparing checkpoints.
 - **`--translation-mode fast` only removes API use from translation.** OCR may still call the selected profile unless a valid cache exists.
 - **Cache is translation-specific.** Ordinary OCR commands rerun OCR; use `--force-ocr` to bypass cache explicitly during translation.

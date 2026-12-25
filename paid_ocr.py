@@ -28,6 +28,7 @@ load_dotenv(Path(__file__).parent / ".env")
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 URL = "https://openrouter.ai/api/v1/chat/completions"
+FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 PAID_MODEL_PROFILES = {
     "lite": {
         "classifier": "anthropic/claude-haiku-5.5",
@@ -38,7 +39,7 @@ PAID_MODEL_PROFILES = {
         "crop": "anthropic/claude-haiku-5.5",
         "crop_judge": "anthropic/claude-haiku-5.5",
         "mark_blind": "anthropic/claude-haiku-5.5",
-        "mark_forensic": "openai/gpt-6-luna",
+        "mark_forensic": "anthropic/claude-haiku-5.5",
         "mark_judge": "anthropic/claude-haiku-5.5",
     },
     "high": {
@@ -54,16 +55,16 @@ PAID_MODEL_PROFILES = {
         "mark_judge": "anthropic/claude-opus-5.5",
     },
     "max": {
-        "classifier": "anthropic/claude-opus-5.5",
-        "printed": "anthropic/claude-opus-5.5",
-        "handwritten": "anthropic/claude-opus-5.5",
-        "secondary": "openai/gpt-6-astra-pro",
-        "recheck": "anthropic/claude-opus-5.5",
-        "crop": "anthropic/claude-opus-5.5",
-        "crop_judge": "openai/gpt-6-astra-pro",
-        "mark_blind": "anthropic/claude-opus-5.5",
-        "mark_forensic": "openai/gpt-6-astra-pro",
-        "mark_judge": "openai/gpt-6-astra-pro",
+        "classifier": "google/gemini-4-carbon",
+        "printed": "google/gemini-4-carbon",
+        "handwritten": "google/gemini-4-carbon",
+        "secondary": "anthropic/claude-fable-5.2",
+        "recheck": "google/gemini-4-carbon",
+        "crop": "google/gemini-4-carbon",
+        "crop_judge": "anthropic/claude-fable-5.2",
+        "mark_blind": "google/gemini-4-carbon",
+        "mark_forensic": "anthropic/claude-fable-5.2",
+        "mark_judge": "anthropic/claude-fable-5.2",
     },
 }
 
@@ -84,7 +85,7 @@ class OpenRouterResponseError(RuntimeError):
 
 
 def configure_model_profile(profile: str) -> None:
-    """Select one paid tier, or disable remote OCR for the free tier."""
+    """Configure the models for each OCR stage."""
     global ACTIVE_MODEL_PROFILE
     global MODEL_CLASSIFIER, MODEL_PRINTED, MODEL_HANDWRITTEN, MODEL_SECONDARY
     global MODEL_RECHECK, MODEL_CROP, MODEL_CROP_JUDGE
@@ -92,7 +93,8 @@ def configure_model_profile(profile: str) -> None:
 
     ACTIVE_MODEL_PROFILE = profile
     if profile == "free":
-        models = {key: None for key in next(iter(PAID_MODEL_PROFILES.values()))}
+        models = dict.fromkeys(PAID_MODEL_PROFILES["lite"], FREE_VISION_MODEL)
+        models["secondary"] = "Fine-tuned Nuqta Arabic OCR 0.8B (LoRA)"
     else:
         if profile not in PAID_MODEL_PROFILES:
             raise ValueError(f"Unknown model profile {profile!r}")
@@ -154,12 +156,16 @@ def _message_text(message: dict) -> str:
     return result
 
 
+class RemoteOCRUnavailable(RuntimeError):
+    """All remote OCR attempts failed."""
+
+
 def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> str:
     """Call OpenRouter with retry and cost accounting."""
-    if ACTIVE_MODEL_PROFILE == "free" or not model:
-        raise RuntimeError("The --free OCR profile does not permit OpenRouter calls")
+    if not model or (ACTIVE_MODEL_PROFILE == "free" and model != FREE_VISION_MODEL):
+        raise RuntimeError("Remote OCR model is missing or outside the selected free profile")
     if not API_KEY:
-        raise RuntimeError("OPENROUTER_API_KEY is not set")
+        raise RemoteOCRUnavailable("OPENROUTER_API_KEY is not set")
     content = [{"type": "text", "text": text}]
     content.extend(
         {"type": "image_url", "image_url": {"url": to_data_url(image)}}
@@ -167,10 +173,18 @@ def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> 
     )
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
     last_error = None
+    routes = (model, "google/gemma-4-31b-it:free", "openrouter/free") if ACTIVE_MODEL_PROFILE == "free" else (model,)
     for attempt in range(retries):
-        payload = {"model": model, "messages": [{"role": "user", "content": content}]}
+        requested = routes[attempt % len(routes)]
+        payload = {"model": requested, "messages": [{"role": "user", "content": content}]}
+        if model == "deepseek/deepseek-v4.1-flash":
+            payload["reasoning"] = {"effort": "none"}
         try:
             response = requests.post(URL, headers=headers, json=payload, timeout=120)
+            if not response.ok and response.headers.get("Content-Type", "").startswith("application/json"):
+                error = response.json().get("error")
+                if isinstance(error, dict):
+                    raise RuntimeError(f"HTTP {response.status_code}: {str(error.get('message', ''))[:400]}")
             response.raise_for_status()
             data = response.json()
             if "error" in data:
@@ -179,16 +193,20 @@ def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> 
             USAGE["prompt_tokens"] += usage.get("prompt_tokens", 0)
             USAGE["completion_tokens"] += usage.get("completion_tokens", 0)
             USAGE["calls"] += 1
-            calculate_cost.record_usage(MODEL_USAGE, model, usage)
+            served_model = data.get("model") or requested
+            calculate_cost.record_usage(MODEL_USAGE, served_model, usage)
+            if ACTIVE_MODEL_PROFILE == "free" and served_model != model:
+                print(f"OpenRouter served free OCR with {served_model}", file=sys.stderr)
             answer = _message_text(data["choices"][0]["message"])
             parse_json(answer)
             return answer
         except Exception as exc:
-            last_error = RuntimeError(f"{model}: {exc}")
+            last_error = RuntimeError(f"{requested}: {exc}")
             if attempt + 1 < retries:
-                print(f"Model {model} failed ({exc}); retrying", file=sys.stderr)
+                next_model = routes[(attempt + 1) % len(routes)]
+                print(f"Model {requested} failed ({exc}); retrying with {next_model}", file=sys.stderr)
                 time.sleep(2 ** attempt)
-    raise RuntimeError(f"{model} failed across {retries} attempt(s): {last_error}")
+    raise RemoteOCRUnavailable(f"{model} failed across {retries} attempt(s): {last_error}")
 
 
 CLASSIFY_PROMPT = """Classify the Arabic document image by how its text was made.
@@ -202,6 +220,12 @@ OCR_PROMPT = """Transcribe ALL Arabic text in this image exactly as written.
 - Use one JSON string per visual line, top to bottom, in natural reading order.
 - If a word truly cannot be read, write [غير واضح] only for that word.
 - Return ONLY a JSON array of strings, e.g. ["السطر الأول", "السطر الثاني"]"""
+
+SECONDARY_OCR_PROMPT = """Read this Arabic document independently, line by line.
+- Include every visible heading, body line, marginal note, date, and signature.
+- Copy names, numerals, spelling, and line order from the image; do not infer missing text.
+- Inspect letter dots and each digit carefully. Mark only truly unreadable words [غير واضح].
+- Return ONLY a JSON array of strings, one string per visual line."""
 
 CROP_CHOICE_PROMPT = """Compare two OCR readings of the same printed Arabic page.
 Candidate FULL was read from the entire enhanced page. Candidate CROPS was read
@@ -246,8 +270,8 @@ def select_primary_model(page_type: str) -> str:
     return MODEL_PRINTED if page_type == "printed" else MODEL_HANDWRITTEN
 
 
-def ocr(model: str, img: Image.Image) -> list[str]:
-    reply = parse_json(chat(model, OCR_PROMPT, [img]))
+def ocr(model: str, img: Image.Image, *, prompt: str = OCR_PROMPT) -> list[str]:
+    reply = parse_json(chat(model, prompt, [img]))
     if not isinstance(reply, list):
         raise ValueError(f"{model} returned JSON, but it was not an array")
     lines = []
