@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from server.config import EXTENSIONS, FREE_MODEL, FREE_FALLBACKS, LOCAL_MODEL, MODEL_CATALOG, MULTILINGUAL_MODEL, PROFILES, ROOT, TRANSLATION_JUDGES
-from server.security import SESSION_TTL, Session
+from server.security import Session
 
 DATA = Path(os.getenv("STUDIO_DATA_DIR", str(ROOT / "tmp" / "studio"))).resolve()
 DATA.mkdir(parents=True, exist_ok=True)

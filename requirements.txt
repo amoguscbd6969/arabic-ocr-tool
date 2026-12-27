@@ -28,7 +28,5 @@ sentencepiece==0.2.2
 sacremoses==0.2.0
 
 # System tools that pip cannot install:
-# - llama.cpp is required for the Nuqta 0.8B GGUF candidate used by --free.
-#   Windows: winget install --id ggml.llamacpp --exact
 # - LibreOffice is required for legacy .doc/.ppt conversion when Microsoft
 #   Office + pywin32 is unavailable.

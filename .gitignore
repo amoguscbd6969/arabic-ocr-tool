@@ -1,5 +1,6 @@
 # Secrets and machine-specific configuration
 .env*
+.dataset-sources.local.json
 *.pem
 *.key
 *.p12

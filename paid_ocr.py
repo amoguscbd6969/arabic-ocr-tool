@@ -28,7 +28,6 @@ load_dotenv(Path(__file__).parent / ".env")
 
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 URL = "https://openrouter.ai/api/v1/chat/completions"
-FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 FREE_AUTO_MODEL = "app/free-auto"
 FREE_VISION_ROUTES = ("nvidia/nemotron-3.5-super-vl:free", "google/gemma-4-31b-it:free", "openrouter/free")
 PAID_MODEL_PROFILES = {

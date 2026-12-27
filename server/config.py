@@ -36,7 +36,6 @@ def model_catalog():
     for route in literal_assignment("translate.py", "PIVOT_MODELS").values():
         local.update(route[:2])
     local.update({literal_assignment("free_ocr.py", "CRNN_MODEL_NAME").split(" ")[0],
-                  literal_assignment("free_ocr.py", "NUQTA_MODEL_REPO"),
                   "SalahALHaismawi/Nuqta-Arabic-OCR-0.8B"})
     return ([{"id": FREE_MODEL, "kind": "auto", "roles": list(PROFILES["lite"]), "note": "Free models · Auto · fallback theo cài đặt cá nhân"}]
             + [{"id": name, "kind": "openrouter"} for name in sorted(remote)]
