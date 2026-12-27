@@ -322,13 +322,25 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
 
     _, processor, model = _NUQTA_ADAPTER_CACHE
     crops = _segment_tall_page(img.convert("RGB"))
+    if len(crops) == 1 and img.height <= img.width * 1.2:
+        from arabicocr_khatt.pipeline import segment_into_lines
+
+        # Wide snippets may still contain several lines. The adapter was
+        # trained on line canvases, so avoid squeezing a paragraph into one.
+        detected = segment_into_lines(img.convert("RGB"), min_h=3, min_width_ratio=0.03)
+        if len(detected) > 1:
+            crops = detected
     lines, loop_detected = [], False
     for index, crop in enumerate(crops, 1):
         prepared = document_preprocess.preprocess_document(
             crop, target_width=2000, apply_orientation=False,
         ).image
+        fragment_prompt = NUQTA_PROMPT + (
+            " This is a cropped text fragment. Return only its visible text, "
+            "even if incomplete. Do not add a heading or continue the sentence."
+        )
         messages = [{"role": "user", "content": [
-            {"type": "image"}, {"type": "text", "text": NUQTA_PROMPT},
+            {"type": "image"}, {"type": "text", "text": fragment_prompt},
         ]}]
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(

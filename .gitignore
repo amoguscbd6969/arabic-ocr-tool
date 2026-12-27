@@ -20,6 +20,10 @@ __pycache__/
 **/.mpl-cache/
 .venv/
 venv/
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
 
 # Datasets, downloaded weights, training output, and archives
 data/
@@ -42,6 +46,7 @@ kaggle/*
 !kaggle/finetune_nuqta_kaggle.ipynb
 
 # Explicit local/private work areas
+README.web*.md
 private/
 personal/
 secrets/

@@ -1,0 +1,36 @@
+name: arabic-ocr-pipeline
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      args:
+        WITH_LOCAL_MODELS: ${WITH_LOCAL_MODELS:-false}
+        WITH_LEGACY_OFFICE: ${WITH_LEGACY_OFFICE:-false}
+    restart: unless-stopped
+    init: true
+    environment:
+      STUDIO_ORIGINS: ${STUDIO_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8888,http://127.0.0.1:8888}
+      TMPDIR: /app/tmp/studio
+      NUQTA_ADAPTER_DIR: /app/models/nuqta-finetuned
+    volumes:
+      - studio-model-cache:/app/cache
+      - ./models:/app/models:ro
+    tmpfs:
+      - /app/tmp/studio:size=1073741824,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  studio-model-cache:

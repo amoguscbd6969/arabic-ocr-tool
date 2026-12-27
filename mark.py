@@ -171,7 +171,7 @@ def pairwise_wer(left: list[str], right: list[str]) -> float:
 
 
 def transcribe(model: str, prompt: str, img: Image.Image) -> list[str]:
-    return parse_lines(paid_ocr.chat(model, prompt, [img]))
+    return parse_lines(paid_ocr.chat(model, prompt + "\n" + paid_ocr.SHORT_TEXT_GUIDANCE, [img]))
 
 
 def adjudicate(
@@ -185,7 +185,7 @@ def adjudicate(
         blind=json_lines(blind),
         forensic=json_lines(forensic),
     )
-    result = paid_ocr.parse_json(paid_ocr.chat(MODEL_JUDGE, prompt, [img]))
+    result = paid_ocr.parse_json(paid_ocr.chat(MODEL_JUDGE, prompt + "\n" + paid_ocr.SHORT_TEXT_GUIDANCE, [img]))
     if not isinstance(result, dict) or not isinstance(result.get("lines"), list):
         raise ValueError("judge response does not contain a lines array")
     result["lines"] = [str(line).strip() for line in result["lines"] if str(line).strip()]

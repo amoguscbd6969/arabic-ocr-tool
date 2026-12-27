@@ -256,7 +256,11 @@ def preprocess_document(
     """Perspective-correct, orient, deskew and enhance a document photograph."""
     original = _to_bgr(image)
     original_height, original_width = original.shape[:2]
-    corrected, perspective_applied = _perspective_crop(original)
+    # A wide text strip has no reliable page boundary to rectify.
+    if original_width >= original_height * 2.5:
+        corrected, perspective_applied = original, False
+    else:
+        corrected, perspective_applied = _perspective_crop(original)
 
     orientation, orientation_confidence, orientation_scores = detect_cardinal_orientation(corrected)
     # Do not rotate on a weak heuristic. The metadata allows an optional vision

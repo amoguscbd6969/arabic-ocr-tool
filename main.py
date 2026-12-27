@@ -227,7 +227,7 @@ def crop_visual_line(
     ordinal: int,
     total_blocks: int,
 ) -> Image.Image:
-    if not bands:
+    if total_blocks <= 1 or not bands:
         return img
     index = 0 if total_blocks <= 1 else round(ordinal / (total_blocks - 1) * (len(bands) - 1))
     top, bottom = bands[max(0, min(len(bands) - 1, index))]
@@ -380,6 +380,7 @@ def process(
     raw_bands = segment_line_bands(img)
     bands = fit_bands_to_line_count(raw_bands, max(len(a), len(b), len(blocks)))
     final = []
+    short_text = 0 < max(len(" ".join(a).split()), len(" ".join(b).split())) < 50
     for ordinal, block in enumerate(blocks):
         base = {"similarity": block["similarity"]}
         if remote_error:
@@ -392,7 +393,7 @@ def process(
         if block["status"] == "agree":
             if random.random() < AUDIT_RATE:
                 result = paid_ocr.recheck(
-                    crop_visual_line(img, bands, ordinal, len(blocks)), block
+                    (img if short_text else crop_visual_line(img, bands, ordinal, len(blocks))), block
                 )
                 if result["supported"] and norm(result["text"]) != norm(block["a"]):
                     final.append({"text": result["text"], "flag": "corrected_by_audit", **base})
@@ -415,7 +416,7 @@ def process(
             continue
 
         result = paid_ocr.recheck(
-            crop_visual_line(img, bands, ordinal, len(blocks)), block
+            (img if short_text else crop_visual_line(img, bands, ordinal, len(blocks))), block
         )
         if result["supported"] and result["text"]:
             final.append({"text": result["text"], "flag": "corrected", **base})
@@ -432,6 +433,7 @@ def process(
     output = {
         "input": report_path(image_path),
         "source_signature": source_signature(image_path),
+        "infer_unclear": paid_ocr.INFER_UNCLEAR,
         "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
         "document_type": classification["type"],
         "classification_confidence": classification["confidence"],
@@ -649,6 +651,7 @@ def process_document(
         "input": report_path(input_path),
         "input_type": input_path.suffix.lower(),
         "source_signature": source_signature(input_path),
+        "infer_unclear": paid_ocr.INFER_UNCLEAR,
         "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
         "document_mode": document_mode,
         "parts": part_reports,
@@ -742,7 +745,8 @@ def preprocess_only(path: str) -> Path:
             {
                 "input": report_path(input_path),
                 "output": report_path(output_path),
-                "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
+                "infer_unclear": paid_ocr.INFER_UNCLEAR,
+        "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
                 "preprocessing": result.metadata,
                 "paragraph_detection": {
                     "quality": quality.as_dict(),

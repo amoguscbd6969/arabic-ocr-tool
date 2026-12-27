@@ -307,7 +307,10 @@ def _pivot_translate(
 
 def _multilingual_translate(text: str, target_name: str) -> str:
     _require_free_model(MULTILINGUAL_MODEL)
-    prompt = f"""Translate the following Arabic document into {target_name}.
+    import paid_ocr
+    inference = paid_ocr.CONTEXTUAL_GUIDANCE if paid_ocr.INFER_UNCLEAR else ""
+    prompt = f"""{inference}
+Translate the following Arabic document into {target_name}.
 
 Requirements:
 - Preserve meaning, names, dates, numbers, headings, and paragraph order.
@@ -327,10 +330,14 @@ def _judge_translation(
     target_name: str,
     local_route: str,
 ) -> dict:
-    prompt = f"""You are verifying two translations from Arabic into {target_name}.
+    import paid_ocr
+    inference = paid_ocr.CONTEXTUAL_GUIDANCE if paid_ocr.INFER_UNCLEAR else ""
+    fidelity = "Use context to reconstruct unclear spans in the final translation; retain document location markers." if inference else "Do not summarize or invent missing content."
+    prompt = f"""{inference}
+You are verifying two translations from Arabic into {target_name}.
 Compare both candidates against the Arabic source. Produce the most faithful final
-translation. Preserve names, dates, numbers, document structure, and all [[...]]
-location markers. Do not summarize or invent missing content.
+translation. Preserve names, dates, numbers, document structure, and [[OCR_IMAGE | ...]]
+location markers. {fidelity}
 
 Return ONLY JSON:
 {{
@@ -369,6 +376,9 @@ def translate_with_report(
     if not text.strip():
         raise ValueError("Cannot translate empty text")
 
+    import paid_ocr
+    if paid_ocr.INFER_UNCLEAR and mode == "fast":
+        raise ValueError("Contextual inference requires verified translation mode")
     usage_before = dict(USAGE)
     target_name, target_code = normalize_target(target_language)
     specialist_model = SPECIALIST_MODELS.get(target_code)
@@ -451,6 +461,7 @@ def translate_with_report(
         "target_language": target_code,
         "target_name": target_name,
         "requested_mode": mode,
+        "infer_unclear": paid_ocr.INFER_UNCLEAR,
         "effective_mode": effective_mode,
         "translation_route": local_route or "multilingual_only",
         "models": {

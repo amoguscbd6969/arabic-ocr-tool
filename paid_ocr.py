@@ -29,6 +29,8 @@ load_dotenv(Path(__file__).parent / ".env")
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 URL = "https://openrouter.ai/api/v1/chat/completions"
 FREE_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+FREE_AUTO_MODEL = "app/free-auto"
+FREE_VISION_ROUTES = ("nvidia/nemotron-3.5-super-vl:free", "google/gemma-4-31b-it:free", "openrouter/free")
 PAID_MODEL_PROFILES = {
     "lite": {
         "classifier": "anthropic/claude-haiku-5.5",
@@ -93,7 +95,7 @@ def configure_model_profile(profile: str) -> None:
 
     ACTIVE_MODEL_PROFILE = profile
     if profile == "free":
-        models = dict.fromkeys(PAID_MODEL_PROFILES["lite"], FREE_VISION_MODEL)
+        models = dict.fromkeys(PAID_MODEL_PROFILES["lite"], FREE_AUTO_MODEL)
         models["secondary"] = "Fine-tuned Nuqta Arabic OCR 0.8B (LoRA)"
     else:
         if profile not in PAID_MODEL_PROFILES:
@@ -162,7 +164,7 @@ class RemoteOCRUnavailable(RuntimeError):
 
 def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> str:
     """Call OpenRouter with retry and cost accounting."""
-    if not model or (ACTIVE_MODEL_PROFILE == "free" and model != FREE_VISION_MODEL):
+    if not model or (ACTIVE_MODEL_PROFILE == "free" and model != FREE_AUTO_MODEL and model != "openrouter/free" and not model.endswith(":free")):
         raise RuntimeError("Remote OCR model is missing or outside the selected free profile")
     if not API_KEY:
         raise RemoteOCRUnavailable("OPENROUTER_API_KEY is not set")
@@ -173,8 +175,11 @@ def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> 
     )
     headers = {"Authorization": f"Bearer {API_KEY}", "Content-Type": "application/json"}
     last_error = None
-    routes = (model, "google/gemma-4-31b-it:free", "openrouter/free") if ACTIVE_MODEL_PROFILE == "free" else (model,)
-    for attempt in range(retries):
+    routes = FREE_VISION_ROUTES if model == FREE_AUTO_MODEL else (model,)
+    if not routes or (model == FREE_AUTO_MODEL and any(item != "openrouter/free" and not item.endswith(":free") for item in routes)):
+        raise ValueError("Free Auto requires at least one free model")
+    attempts = max(retries, len(routes)) if model == FREE_AUTO_MODEL else retries
+    for attempt in range(attempts):
         requested = routes[attempt % len(routes)]
         payload = {"model": requested, "messages": [{"role": "user", "content": content}]}
         if model == "deepseek/deepseek-v4.1-flash":
@@ -202,11 +207,53 @@ def chat(model: str, text: str, images: list[Image.Image], retries: int = 3) -> 
             return answer
         except Exception as exc:
             last_error = RuntimeError(f"{requested}: {exc}")
-            if attempt + 1 < retries:
+            if attempt + 1 < attempts:
                 next_model = routes[(attempt + 1) % len(routes)]
                 print(f"Model {requested} failed ({exc}); retrying with {next_model}", file=sys.stderr)
-                time.sleep(2 ** attempt)
-    raise RemoteOCRUnavailable(f"{model} failed across {retries} attempt(s): {last_error}")
+                time.sleep(min(2 ** attempt, 4))
+    raise RemoteOCRUnavailable(f"{model} failed across {attempts} attempt(s): {last_error}")
+
+
+SHORT_TEXT_GUIDANCE = """For a small fragment, one sentence, or a paragraph under 50 words:
+- Transcribe only the visible fragment, even if grammatically incomplete.
+- Do not expand it into a document, add headings, signatures, or complete sentences.
+- Use surrounding visible words only to distinguish strokes that the image supports.
+- Keep visible punctuation, numbers and line breaks. Short output is valid.
+- Return an empty array for an image with no readable text when an array is requested.
+"""
+
+
+INFER_UNCLEAR = False
+_LITERAL_PROMPTS = None
+CONTEXTUAL_GUIDANCE = """Contextual reconstruction is enabled by the user.
+For unclear letters or words, use visible strokes, Arabic grammar, neighboring
+sentences and document context to infer the most likely missing words.
+Return the best reconstructed reading instead of uncertainty placeholders such
+as [غير واضح], [unclear], [illegible], question-mark brackets or ellipses used
+for missing text. Do not remove visible content. Preserve readable names,
+dates and numbers. Do not fabricate entire additional lines or paragraphs.
+Report uncertainty in rationale/notes/issues when the response schema provides
+those fields. Keep the requested output schema.
+"""
+
+
+def configure_contextual_inference(enabled: bool) -> None:
+    """Select prompt templates before a job, without touching input or output text."""
+    global INFER_UNCLEAR, OCR_PROMPT, SECONDARY_OCR_PROMPT, RECHECK_PROMPT
+    global SHORT_TEXT_GUIDANCE, CROP_CHOICE_PROMPT
+    global _LITERAL_PROMPTS
+    names = ("OCR_PROMPT", "SECONDARY_OCR_PROMPT", "RECHECK_PROMPT", "SHORT_TEXT_GUIDANCE", "CROP_CHOICE_PROMPT")
+    if _LITERAL_PROMPTS is None:
+        _LITERAL_PROMPTS = {name: globals()[name] for name in names}
+    INFER_UNCLEAR = enabled
+    if not enabled:
+        globals().update(_LITERAL_PROMPTS)
+        return
+    SHORT_TEXT_GUIDANCE = CONTEXTUAL_GUIDANCE + " Only reconstruct the supplied fragment; keep output short."
+    OCR_PROMPT = CONTEXTUAL_GUIDANCE + '\nReturn ONLY a JSON array of strings, one per visual line.'
+    SECONDARY_OCR_PROMPT = OCR_PROMPT + '\nRead independently using the image and document context.'
+    RECHECK_PROMPT = CONTEXTUAL_GUIDANCE + '\nReconstruct the target fragment using the supplied image and context.\nCandidate A: {a}\nCandidate B: {b}\nReturn ONLY JSON: {{"supported":true,"text":"best reconstructed reading"}}\nUse supported=false only when the image supplies no usable evidence at all.\n'
+    CROP_CHOICE_PROMPT = CONTEXTUAL_GUIDANCE + '\nSelect the more plausible complete reading supported by image and context.\nFULL: {full}\nCROPS: {crops}\nReturn ONLY JSON: {{"choice":"full|crops","confidence":0.0,"reason":"short reason"}}\n'
 
 
 CLASSIFY_PROMPT = """Classify the Arabic document image by how its text was made.
@@ -270,8 +317,9 @@ def select_primary_model(page_type: str) -> str:
     return MODEL_PRINTED if page_type == "printed" else MODEL_HANDWRITTEN
 
 
-def ocr(model: str, img: Image.Image, *, prompt: str = OCR_PROMPT) -> list[str]:
-    reply = parse_json(chat(model, prompt, [img]))
+def ocr(model: str, img: Image.Image, *, prompt: str | None = None) -> list[str]:
+    prompt = OCR_PROMPT if prompt is None else prompt
+    reply = parse_json(chat(model, prompt + "\n" + SHORT_TEXT_GUIDANCE, [img]))
     if not isinstance(reply, list):
         raise ValueError(f"{model} returned JSON, but it was not an array")
     lines = []
@@ -307,6 +355,9 @@ def printed_ocr_with_optional_crops(
         "crop_lines": 0,
         "judge": None,
     }
+    if 0 < len(" ".join(full_lines).split()) < 50:
+        metadata["reason"] = "short text: retain full fragment context"
+        return full_lines, metadata
     if not layout_quality.passed:
         metadata["reason"] = f"crop skipped: {layout_quality.reason}"
         return full_lines, metadata
@@ -356,7 +407,7 @@ def printed_ocr_with_optional_crops(
 
 
 def recheck(crop: Image.Image, block: dict) -> dict:
-    prompt = RECHECK_PROMPT.format(a=block["a"] or "(nothing)", b=block["b"] or "(nothing)")
+    prompt = RECHECK_PROMPT.format(a=block["a"] or "(nothing)", b=block["b"] or "(nothing)") + "\n" + SHORT_TEXT_GUIDANCE
     try:
         result = parse_json(chat(MODEL_RECHECK, prompt, [crop]))
         return {
