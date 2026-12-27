@@ -18,11 +18,39 @@ from threading import get_ident
 
 from PIL import Image, ImageOps
 
-REPO = "private/collection"
 SUBSETS = ("SOURCE_A", "SOURCE_C", "SOURCE_D", "SOURCE_E", "SOURCE_G",
            "SOURCE_F", "SOURCE_H")
 SPLITS = ("train", "validation", "test")
 WIDTH, HEIGHT = 2048, 256
+
+
+@lru_cache(maxsize=1)
+def dataset_sources():
+    """Read private repository IDs and subset names from ignored local config."""
+    path = Path(os.getenv("OCR_DATASET_CONFIG") or Path(__file__).with_name(".dataset-sources.local.json"))
+    if not path.is_file():
+        raise FileNotFoundError(
+            "Set OCR_DATASET_CONFIG to a private JSON file containing "
+            "repositories (collection, paired) and subsets (SOURCE_* to remote name)."
+        )
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict):
+        raise ValueError("Dataset source config must be a JSON object.")
+    return config
+
+
+def source_repository(kind):
+    value = dataset_sources().get("repositories", {}).get(kind)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing private repository config: {kind}")
+    return value
+
+
+def source_subset(alias):
+    value = dataset_sources().get("subsets", {}).get(alias)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Missing private subset config: {alias}")
+    return value
 
 
 def line_canvas(image):
@@ -47,7 +75,7 @@ def training_policy(subset, row):
         corpus = str(row.get("dataset", "")).lower()
         if not corpus:
             return False, "SOURCE_F missing dataset provenance"
-        if any(tag in corpus for tag in ("source_a", "source_d")):
+        if any(source_subset(alias).lower() in corpus for alias in ("SOURCE_A", "SOURCE_D")):
             return False, "SOURCE_F overlaps dedicated SOURCE_A/SOURCE_D splits"
     if subset.startswith("SOURCE_H") and str(row.get("lang", "")).lower() != "ara":
         return False, "non-Arabic line"
@@ -67,7 +95,7 @@ def extract_images(subset, cache):
     root = cache / subset
     marker = root / ".extracted"
     if not marker.exists():
-        archive = hf_hub_download(REPO, f"{subset}/images.zip", repo_type="dataset")
+        archive = hf_hub_download(source_repository("collection"), f"{source_subset(subset)}/images.zip", repo_type="dataset")
         root.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(archive) as handle:
             for member in handle.infolist():
@@ -88,8 +116,8 @@ def parquet_rows(subset, split):
     import pyarrow.parquet as pq
     from huggingface_hub import hf_hub_download
 
-    repo = "private/paired-lines" if subset == "SOURCE_B" else REPO
-    prefix = "" if subset == "SOURCE_B" else "SOURCE_F/data/"
+    repo = source_repository("paired" if subset == "SOURCE_B" else "collection")
+    prefix = "" if subset == "SOURCE_B" else f"{source_subset(subset)}/data/"
     files = sorted(name for name in repository_files(repo)
                    if name.startswith(prefix) and name.endswith(".parquet")
                    and (Path(name).name.startswith(f"{split}-") or Path(name).stem == split))
@@ -121,7 +149,7 @@ def source_rows(subset, split, cache, source_a_root=None):
                     continue
                 allowed, reason = training_policy(subset, row)
                 yield {"image_input": row["image"], "text": str(text),
-                       "source": "SOURCE_F/" + str(row.get("dataset", "unknown")),
+                       "source": "SOURCE_F/" + hashlib.sha256(str(row.get("dataset", "unknown")).encode()).hexdigest()[:12],
                        "original_id": str(index), "unit": "line",
                        "document_id": str(row.get("manuscript_name", "")),
                        "eligible": allowed, "exclusion": reason}
@@ -138,7 +166,7 @@ def source_rows(subset, split, cache, source_a_root=None):
         if not local_index:
             raise FileNotFoundError(f"No SOURCE_A images at {source_a_root}")
     root = None if local_index else extract_images(subset, cache)
-    manifest = hf_hub_download(REPO, f"{subset}/{raw_split}.csv", repo_type="dataset")
+    manifest = hf_hub_download(source_repository("collection"), f"{source_subset(subset)}/{raw_split}.csv", repo_type="dataset")
     page_index = None
     if subset.startswith("SOURCE_H"):
         page_index = {}

@@ -863,7 +863,6 @@ if __name__ == "__main__":
     cost_report = calculate_cost.build_cost_report(
         {
             "ocr": paid_ocr.MODEL_USAGE,
-            "free_diacritics": free_ocr.MODEL_USAGE,
             "translation": translation_usage,
         },
         command=sys.argv,
