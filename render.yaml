@@ -1,4 +1,4 @@
-# Full CPU inference deployment. This is a paid service; review the plan before applying.
+# Experimental Free deployment retaining local inference. No persistent disk.
 services:
   - type: web
     name: arabic-ocr-tool
@@ -6,29 +6,25 @@ services:
     repo: https://github.com/amoguscbd6969/arabic-ocr-tool
     branch: experimental
     region: singapore
-    plan: 2c-8g
+    plan: free
     numInstances: 1
     autoDeployTrigger: 'off'
     dockerfilePath: ./Dockerfile.render
     dockerContext: .
     healthCheckPath: /api/health
-    disk:
-      name: ocr-model-cache
-      mountPath: /var/data
-      sizeGB: 20
     envVars:
       - key: LOCAL_MODELS_URL
         sync: false
       - key: LOCAL_MODELS_SHA256
         sync: false
       - key: LOCAL_MODELS_DIR
-        value: /var/data/models
+        value: /tmp/models
       - key: HF_HOME
-        value: /var/data/huggingface
+        value: /tmp/huggingface
       - key: NUQTA_ADAPTER_DIR
-        value: /var/data/models/nuqta-finetuned
+        value: /tmp/models/nuqta-finetuned
       - key: ARABICOCR_KHATT_CHECKPOINT
-        value: /var/data/models/arabicocr-khatt-finetuned/crnn_best.pt
+        value: /tmp/models/arabicocr-khatt-finetuned/crnn_best.pt
       - key: STUDIO_DATA_DIR
         value: /tmp/ocr-jobs
       - key: STUDIO_STATIC_DIR
@@ -44,6 +40,10 @@ services:
       - key: ARABICOCR_KHATT_DEVICE
         value: cpu
       - key: OMP_NUM_THREADS
-        value: '2'
+        value: '1'
       - key: MKL_NUM_THREADS
-        value: '2'
+        value: '1'
+      - key: OPENBLAS_NUM_THREADS
+        value: '1'
+      - key: MALLOC_ARENA_MAX
+        value: '1'
