@@ -13,10 +13,10 @@ services:
     dockerContext: .
     healthCheckPath: /api/health
     envVars:
-      - key: LOCAL_MODELS_URL
+      - key: HF_TOKEN
         sync: false
-      - key: LOCAL_MODELS_SHA256
-        sync: false
+      - key: LOCAL_MODELS_SOURCE
+        value: huggingface
       - key: LOCAL_MODELS_DIR
         value: /tmp/models
       - key: HF_HOME

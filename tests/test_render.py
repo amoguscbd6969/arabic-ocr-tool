@@ -10,7 +10,10 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from server.model_assets import GGUF_REQUIRED, REQUIRED, digest, models_ready, pack_models, prepare_models, unpack_models
+from server.model_assets import (
+    GGUF_REQUIRED, HF_ASSETS, REQUIRED, digest, models_ready, pack_models,
+    prepare_hf_models, prepare_models, unpack_models,
+)
 
 
 class ModelBundleTests(unittest.TestCase):
@@ -88,6 +91,38 @@ class ModelBundleTests(unittest.TestCase):
         pack_models(self.source, archive, "gguf")
         with self.assertRaisesRegex(ValueError, "provenance"):
             unpack_models(archive, self.root / "invalid", "gguf")
+
+
+class HuggingFaceAssetsTests(unittest.TestCase):
+    @patch("requests.get")
+    def test_downloads_both_repos_and_preserves_existing_assets_on_mismatch(self, get):
+        from hashlib import sha256
+
+        assets = tuple((repo, path, 4, sha256(b"good").hexdigest())
+                       for repo, path, _, _ in (HF_ASSETS[0], HF_ASSETS[-2]))
+        response = get.return_value.__enter__.return_value
+        with tempfile.TemporaryDirectory() as temporary, patch("server.model_assets.HF_ASSETS", assets):
+            root = Path(temporary) / "models"
+            first = root / assets[0][1]
+            first.parent.mkdir(parents=True)
+            first.write_bytes(b"old")
+            response.iter_content.side_effect = [[b"go", b"od"], [b"bad!"]]
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                prepare_hf_models(root, "test-token")
+            self.assertEqual(first.read_bytes(), b"old")
+            self.assertFalse((root / assets[1][1]).exists())
+
+            get.reset_mock()
+            response.iter_content.side_effect = [[b"go", b"od"], [b"good"]]
+            prepare_hf_models(root, "test-token")
+            for call, (repo, path, _, _) in zip(get.call_args_list, assets, strict=True):
+                self.assertEqual(call.args[0], f"https://huggingface.co/{repo}/resolve/main/{Path(path).name}")
+                self.assertEqual(call.kwargs["headers"], {"Authorization": "Bearer test-token"})
+                self.assertTrue(call.kwargs["stream"])
+                self.assertEqual((root / path).read_bytes(), b"good")
+            get.reset_mock()
+            prepare_hf_models(root, "")
+            get.assert_not_called()
 
 
 class RenderRoutingTests(unittest.TestCase):
