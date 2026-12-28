@@ -367,7 +367,7 @@ def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
     engine = "Fine-tuned Nuqta Arabic OCR 0.8B (GGUF)"
     model = directory / "nuqta.gguf"
     projector = directory / "mmproj.gguf"
-    executable = os.getenv("NUQTA_LLAMA_CLI", "/opt/llama/llama-b13747/llama-mtmd-cli")
+    executable = os.getenv("NUQTA_LLAMA_CLI", "/opt/llama/llama-b13747/llama-cli")
     try:
         provenance = json.loads((directory / "conversion.json").read_text(encoding="utf-8"))
         if not provenance.get("merged") or not re.fullmatch(r"[0-9a-f]{64}", provenance.get("adapter_sha256", "")):
@@ -382,21 +382,32 @@ def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
         lines, loop_detected = [], False
         with tempfile.TemporaryDirectory(prefix="nuqta-gguf-") as temporary:
             path = Path(temporary) / "line.png"
+            response_path = Path(temporary) / "response.txt"
             for index in range(1, count + 1):
                 crop = main.crop_visual_line(img, bands, index - 1, count) if bands else img
                 prepared = document_preprocess.preprocess_document(crop, target_width=1000, apply_orientation=False).image
                 _nuqta_line_canvas(prepared).save(path)
+                response_path.unlink(missing_ok=True)
                 command = [executable, "-m", str(model), "--mmproj", str(projector), "--image", str(path),
                     "-p", NUQTA_PROMPT, "-t", "1", "-tb", "1", "-c", os.getenv("NUQTA_CONTEXT", "512"),
                     "-b", "4", "-ub", "1", "-n", os.getenv("NUQTA_LINE_MAX_TOKENS", "128"),
-                    "--no-warmup", "--image-min-tokens", "16", "--image-max-tokens", "128",
+                    "--jinja", "--no-warmup", "--image-min-tokens", "16", "--image-max-tokens", "128",
+                    "--single-turn", "--simple-io", "--no-display-prompt", "--color", "off",
+                    "--reasoning", "off", "--chat-template-kwargs", '{"enable_thinking":false}',
+                    "--output-file", str(response_path),
                     "--no-mmproj-offload", "-ngl", "0", "--temp", "0", "--load-mode", "mmap"]
                 result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
                     timeout=float(os.getenv("NUQTA_TIMEOUT", "900")),
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 if result.returncode:
                     raise RuntimeError(f"Nuqta GGUF exited {result.returncode}: {result.stderr[-500:]}")
-                text, loop = _truncate_repetition_loop(_clean_nuqta_output(result.stdout))
+                # The CLI's output file has explicit role headers; stdout also
+                # contains terminal banners and must never become OCR text.
+                transcript = response_path.read_text(encoding="utf-8")
+                _, role, response = transcript.partition("Assistant:\n")
+                if not role:
+                    raise RuntimeError("Nuqta CLI returned no assistant transcription.")
+                text, loop = _truncate_repetition_loop(_clean_nuqta_output(response))
                 loop_detected |= loop
                 lines.extend(_clean_lines(text.splitlines()))
                 print(f"Nuqta GGUF line {index}/{count}", flush=True)

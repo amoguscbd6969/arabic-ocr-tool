@@ -46,7 +46,7 @@ services:
       - key: NUQTA_TIMEOUT
         value: '3600'
       - key: NUQTA_LLAMA_CLI
-        value: /opt/llama/llama-b13747/llama-mtmd-cli
+        value: /opt/llama/llama-b13747/llama-cli
       - key: ARABICOCR_KHATT_DEVICE
         value: cpu
       - key: OMP_NUM_THREADS

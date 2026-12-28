@@ -12,6 +12,23 @@ import free_ocr
 
 
 class LowMemoryLoaderTests(unittest.TestCase):
+    def test_gguf_reads_assistant_file_and_never_cli_banner(self):
+        import main
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "conversion.json").write_text(json.dumps({"merged": True, "adapter_sha256": "a" * 64}))
+            for name in ("nuqta.gguf", "mmproj.gguf"):
+                (root / name).write_bytes(b"GGUFfixture")
+            def run(command, **kwargs):
+                self.assertEqual(command[command.index("--reasoning") + 1], "off")
+                response = Path(command[command.index("--output-file") + 1])
+                response.write_text("User:\nOCR prompt\n\nAssistant:\nنص مقروء\n\n", encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0, "CLI banner /exit build info", "")
+            with patch.object(main, "segment_line_bands", return_value=[]), patch("free_ocr.subprocess.run", side_effect=run):
+                result = free_ocr._recognize_nuqta_gguf(Image.new("RGB", (256, 64), "white"), root)
+            self.assertEqual(result.lines, ["نص مقروء"])
+            self.assertIsNone(result.error)
+
     def test_nuqta_failure_preserves_crnn_without_claiming_agreement(self):
         import main
         import paid_ocr
