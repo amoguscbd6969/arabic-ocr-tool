@@ -1,8 +1,8 @@
 # Optional CPU inference libraries; weights are mounted/cached separately.
 torch>=2.6,<3
 torchvision>=0.21,<1
-transformers>=4.48,<6
-peft>=0.15,<1
+transformers>=5.19,<6
+peft>=0.20,<1
 accelerate>=1.5,<2
 arabicocr-khatt>=0.1,<1
 sentencepiece>=0.2,<1

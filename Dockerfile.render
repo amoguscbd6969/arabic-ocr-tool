@@ -1,0 +1,32 @@
+FROM node:22-alpine AS frontend
+WORKDIR /build/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHON_DOTENV_DISABLED=1 \
+    STUDIO_STATIC_DIR=/app/frontend/dist STUDIO_DATA_DIR=/tmp/ocr-jobs \
+    HF_HOME=/var/data/huggingface LOCAL_MODELS_DIR=/var/data/models \
+    NUQTA_ADAPTER_DIR=/var/data/models/nuqta-finetuned \
+    ARABICOCR_KHATT_CHECKPOINT=/var/data/models/arabicocr-khatt-finetuned/crnn_best.pt
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0 libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements-web.txt requirements-web-local.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-web.txt \
+    && python -m pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu \
+    && python -m pip install --no-cache-dir -r requirements-web-local.txt
+# Copy only runtime modules: local secrets, source configuration, datasets and
+# model weights never enter this image or its build context.
+COPY main.py free_ocr.py paid_ocr.py preprocess.py convert.py translate.py mark.py calculate_cost.py ./
+COPY server/ ./server/
+COPY --from=frontend /build/frontend/dist ./frontend/dist
+RUN useradd --create-home --uid 10001 studio \
+    && mkdir -p /tmp/ocr-jobs /var/data/models /var/data/huggingface \
+    && chown -R studio:studio /app /var/data /tmp/ocr-jobs
+USER studio
+EXPOSE 10000
+HEALTHCHECK --interval=20s --timeout=5s --start-period=60s CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.getenv('PORT', '10000') + '/api/health')"
+CMD ["sh", "-c", "python -m server.model_assets prepare && exec uvicorn server.app:app --host 0.0.0.0 --port ${PORT:-10000} --workers 1 --no-access-log --limit-concurrency 32"]

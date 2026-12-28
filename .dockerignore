@@ -1,5 +1,7 @@
 .git
 .env*
+.dataset-sources.local.json
+README.web*.md
 **/.env*
 **/node_modules
 **/dist

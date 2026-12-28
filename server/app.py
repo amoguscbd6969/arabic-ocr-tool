@@ -1,4 +1,4 @@
-"""Local-only web gateway for the existing Arabic OCR pipeline."""
+"""Web gateway for the Arabic OCR pipeline, with optional same-origin SPA hosting."""
 import importlib.util
 import json
 import os
@@ -21,6 +21,8 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from server.config import EXTENSIONS, FREE_MODEL, FREE_FALLBACKS, LOCAL_MODEL, MODEL_CATALOG, MULTILINGUAL_MODEL, PROFILES, ROOT, TRANSLATION_JUDGES
 from server.security import Session
@@ -31,8 +33,20 @@ MAX_BYTES = 25 * 1024 * 1024
 SESSIONS: dict[str, Session] = {}
 JOBS: dict[str, dict] = {}
 LOCK = threading.RLock()
-POOL = ThreadPoolExecutor(max_workers=2)
+POOL = ThreadPoolExecutor(max_workers=max(1, int(os.getenv("STUDIO_MAX_WORKERS", "2"))))
 ALLOWED_ORIGINS = {origin.strip() for origin in os.getenv("STUDIO_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8888,http://127.0.0.1:8888").split(",") if origin.strip()}
+ALLOWED_HOSTS = {host.strip() for host in os.getenv("STUDIO_HOSTS", "localhost,127.0.0.1,api,testserver").split(",") if host.strip()}
+if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
+    ALLOWED_HOSTS.add(os.environ["RENDER_EXTERNAL_HOSTNAME"])
+if os.getenv("RENDER_EXTERNAL_URL"):
+    ALLOWED_ORIGINS.add(os.environ["RENDER_EXTERNAL_URL"].rstrip("/"))
+
+CONTENT_SECURITY_POLICY = (
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; "
+    "connect-src 'self' https://openrouter.ai https://generativelanguage.googleapis.com "
+    "https://api.openai.com https://api.mistral.ai; font-src 'self'; object-src 'none'; "
+    "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
 @asynccontextmanager
 async def lifespan(application):
     # These are only this application's temporary job directories.
@@ -61,7 +75,7 @@ async def lifespan(application):
 
 
 app = FastAPI(lifespan=lifespan, title="Arabic OCR Pipeline API", docs_url=None, redoc_url=None, openapi_url=None)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "api", "testserver"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(ALLOWED_HOSTS))
 
 
 @app.exception_handler(RequestValidationError)
@@ -86,6 +100,9 @@ async def security_headers(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
     return response
 
 
@@ -388,3 +405,31 @@ def acknowledge_job(jid: str, request: Request):
             raise HTTPException(409, "Đang dọn dữ liệu tạm. Thử lại sau.")
         JOBS.pop(jid)
     return {"deleted": True}
+
+
+class FrontendFiles(StaticFiles):
+    """Serve SPA navigation without masking missing API or asset requests."""
+
+    async def __call__(self, scope, receive, send):
+        path = scope["path"].lstrip("/")
+        if path == "api" or path.startswith("api/"):
+            raise StarletteHTTPException(404)
+        await super().__call__(scope, receive, send)
+
+    async def get_response(self, path, scope):
+        if path == "api" or path.startswith("api/"):
+            raise StarletteHTTPException(404)
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            if exc.status_code != 404 or "." in Path(path).name or path.startswith("assets/"):
+                raise
+            return await super().get_response("index.html", scope)
+
+
+def mount_frontend(application, directory):
+    application.mount("/", FrontendFiles(directory=directory, html=True), name="frontend")
+
+
+if static_directory := os.getenv("STUDIO_STATIC_DIR"):
+    mount_frontend(app, Path(static_directory).resolve())

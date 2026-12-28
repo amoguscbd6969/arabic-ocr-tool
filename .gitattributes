@@ -5,6 +5,8 @@
 *.json text eol=lf
 *.txt text eol=lf
 *.ipynb text eol=lf
+*.yaml text eol=lf
+Dockerfile* text eol=lf
 
 # Preserve the historical generic fixture byte-for-byte.
 log/sample/** -text
