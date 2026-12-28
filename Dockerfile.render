@@ -20,6 +20,8 @@ RUN python -m pip install --no-cache-dir -r requirements-web.txt \
     && python -m pip install --no-cache-dir -r requirements-web-local.txt
 # Copy only runtime modules: local secrets, source configuration, datasets and
 # model weights never enter this image or its build context.
+COPY server/model_assets.py /tmp/install_model_assets.py
+RUN python /tmp/install_model_assets.py install-engine && rm /tmp/install_model_assets.py
 COPY main.py free_ocr.py paid_ocr.py preprocess.py convert.py translate.py mark.py calculate_cost.py ./
 COPY server/ ./server/
 COPY --from=frontend /build/frontend/dist ./frontend/dist

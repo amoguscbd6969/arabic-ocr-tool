@@ -33,10 +33,20 @@ services:
         value: '1'
       - key: STUDIO_MAX_WORKERS
         value: '1'
+      - key: STUDIO_JOB_TIMEOUT
+        value: '43200'
       - key: WEB_CONCURRENCY
         value: '1'
       - key: NUQTA_DEVICE
         value: cpu
+      - key: NUQTA_RUNTIME
+        value: gguf
+      - key: NUQTA_CONTEXT
+        value: '512'
+      - key: NUQTA_TIMEOUT
+        value: '3600'
+      - key: NUQTA_LLAMA_CLI
+        value: /opt/llama/llama-b13747/llama-mtmd-cli
       - key: ARABICOCR_KHATT_DEVICE
         value: cpu
       - key: OMP_NUM_THREADS

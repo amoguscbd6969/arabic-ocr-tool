@@ -335,6 +335,7 @@ def process(
     classification = {"type": "unknown", "confidence": None}
     remote_error = None
     crnn = None
+    nuqta = None
     try:
         classification = paid_ocr.classify_document(img)
         primary_model = paid_ocr.select_primary_model(classification["type"])
@@ -368,7 +369,9 @@ def process(
     if paid_ocr.ACTIVE_MODEL_PROFILE == "free":
         nuqta = free_ocr.recognize_finetuned_nuqta(raw_img)
         if not nuqta.lines:
-            raise RuntimeError("Fine-tuned Nuqta returned no transcription")
+            if not a:
+                raise RuntimeError(f"Both OCR candidates are unavailable; Nuqta: {nuqta.error}")
+            print(f"Nuqta unavailable; keeping the single available OCR candidate: {nuqta.error}", flush=True)
         b = nuqta.lines
         secondary_model = nuqta.engine
     else:
@@ -439,6 +442,7 @@ def process(
         "classification_confidence": classification["confidence"],
         "remote_ocr_error": remote_error,
         "local_fallback": crnn.as_dict() if crnn is not None else None,
+        "local_nuqta": nuqta.as_dict() if nuqta is not None else None,
         "models": {
             "primary": primary_model,
             "secondary": secondary_model,

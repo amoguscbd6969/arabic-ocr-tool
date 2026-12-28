@@ -1,5 +1,6 @@
 """Cloud routing and model bundle tests; no external API calls or model loading."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-from server.model_assets import REQUIRED, digest, models_ready, pack_models, prepare_models, unpack_models
+from server.model_assets import GGUF_REQUIRED, REQUIRED, digest, models_ready, pack_models, prepare_models, unpack_models
 
 
 class ModelBundleTests(unittest.TestCase):
@@ -71,6 +72,22 @@ class ModelBundleTests(unittest.TestCase):
         get.reset_mock()
         prepare_models(destination, "https://storage.invalid/expired.zip", checksum)
         get.assert_not_called()
+
+    def test_gguf_bundle_requires_merged_adapter_provenance(self):
+        for name in GGUF_REQUIRED:
+            target = self.source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"GGUFfixture" if name.endswith(".gguf") else b"weights")
+        provenance = self.source / GGUF_REQUIRED[2]
+        provenance.write_text(json.dumps({"merged": True, "adapter_sha256": "a" * 64}))
+        archive = self.root / "gguf.zip"
+        pack_models(self.source, archive, "gguf")
+        unpack_models(archive, self.root / "gguf", "gguf")
+        self.assertTrue(models_ready(self.root / "gguf", "gguf"))
+        provenance.write_text(json.dumps({"merged": False}))
+        pack_models(self.source, archive, "gguf")
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            unpack_models(archive, self.root / "invalid", "gguf")
 
 
 class RenderRoutingTests(unittest.TestCase):

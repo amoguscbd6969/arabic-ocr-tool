@@ -34,6 +34,7 @@ SESSIONS: dict[str, Session] = {}
 JOBS: dict[str, dict] = {}
 LOCK = threading.RLock()
 POOL = ThreadPoolExecutor(max_workers=max(1, int(os.getenv("STUDIO_MAX_WORKERS", "2"))))
+JOB_TIMEOUT = max(60, int(os.getenv("STUDIO_JOB_TIMEOUT", "1800")))
 ALLOWED_ORIGINS = {origin.strip() for origin in os.getenv("STUDIO_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8888,http://127.0.0.1:8888").split(",") if origin.strip()}
 ALLOWED_HOSTS = {host.strip() for host in os.getenv("STUDIO_HOSTS", "localhost,127.0.0.1,api,testserver").split(",") if host.strip()}
 if os.getenv("RENDER_EXTERNAL_HOSTNAME"):
@@ -239,7 +240,7 @@ def run_job(jid: str, payload: dict):
                 messages.put(line)
             messages.put(None)
         threading.Thread(target=read_worker, daemon=True).start()
-        deadline = time.time() + 1800
+        deadline = time.time() + JOB_TIMEOUT
         while time.time() < deadline:
             with LOCK:
                 job = JOBS[jid]
@@ -273,7 +274,7 @@ def run_job(jid: str, payload: dict):
                         job.update(status="completed" if message.pop("ok") else "failed", result=message)
                 break
         else:
-            raise RuntimeError("Tác vụ vượt quá 30 phút.")
+            raise RuntimeError(f"Tác vụ vượt quá {JOB_TIMEOUT // 60} phút.")
     except Exception as exc:
         with LOCK:
             if jid in JOBS and JOBS[jid]["status"] != "cancelled":

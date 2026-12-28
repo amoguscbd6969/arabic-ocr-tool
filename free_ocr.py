@@ -9,6 +9,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -137,6 +140,24 @@ def recognize_crnn(img: Image.Image) -> LocalOCRResult:
     """Recognize a raw page with the single SOURCE_A CRNN-CTC model."""
     started = time.perf_counter()
     try:
+        if os.getenv("NUQTA_RUNTIME") == "gguf" and os.getenv("CRNN_CHILD") != "1":
+            # Release Torch with the child before starting the GGUF engine.
+            with tempfile.TemporaryDirectory(prefix="crnn-local-") as temporary:
+                image_path = Path(temporary) / "input.png"
+                result_path = Path(temporary) / "result.json"
+                img.save(image_path)
+                code = (
+                    "import json,sys; from pathlib import Path; from PIL import Image; "
+                    "import free_ocr; r=free_ocr.recognize_crnn(Image.open(sys.argv[1])); "
+                    "Path(sys.argv[2]).write_text(json.dumps(r.as_dict()),encoding='utf-8')"
+                )
+                child = subprocess.run([sys.executable, "-c", code, str(image_path), str(result_path)],
+                    env={**os.environ, "CRNN_CHILD": "1"}, capture_output=True, text=True,
+                    timeout=float(os.getenv("CRNN_TIMEOUT", "900")),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if child.returncode or not result_path.is_file():
+                    raise RuntimeError(f"Isolated CRNN exited {child.returncode}: {child.stderr[-300:]}")
+                return LocalOCRResult(**json.loads(result_path.read_text(encoding="utf-8")))
         model = _load_model()
         configured_upscale = os.getenv("ARABICOCR_KHATT_UPSCALE")
         upscale = (
@@ -332,4 +353,56 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
 
 def recognize_finetuned_nuqta(img: Image.Image) -> NuqtaResult:
     adapter = Path(os.getenv("NUQTA_ADAPTER_DIR") or PROJECT_DIR / "models" / "nuqta-finetuned")
+    if os.getenv("NUQTA_RUNTIME", "transformers") == "gguf":
+        return _recognize_nuqta_gguf(img, adapter.expanduser().resolve())
     return _recognize_nuqta_adapter(img, adapter.expanduser().resolve())
+
+
+def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
+    """Run merged user weights with mmap, without importing Torch in this process."""
+    import main
+    import preprocess as document_preprocess
+
+    started = time.perf_counter()
+    engine = "Fine-tuned Nuqta Arabic OCR 0.8B (GGUF)"
+    model = directory / "nuqta.gguf"
+    projector = directory / "mmproj.gguf"
+    executable = os.getenv("NUQTA_LLAMA_CLI", "/opt/llama/llama-b13747/llama-mtmd-cli")
+    try:
+        provenance = json.loads((directory / "conversion.json").read_text(encoding="utf-8"))
+        if not provenance.get("merged") or not re.fullmatch(r"[0-9a-f]{64}", provenance.get("adapter_sha256", "")):
+            raise ValueError("GGUF weights must include provenance for the merged fine-tuned adapter.")
+        engine = f"Fine-tuned Nuqta Arabic OCR 0.8B (GGUF {provenance.get('quantization', 'quantized')})"
+        if not model.is_file() or not projector.is_file():
+            raise FileNotFoundError("Missing merged Nuqta GGUF model or projector.")
+        bands = main.segment_line_bands(img)
+        # Pixel-based segmentation avoids loading the Torch CRNN segmenter
+        # alongside a second inference process on small-memory hosts.
+        count = len(bands) or 1
+        lines, loop_detected = [], False
+        with tempfile.TemporaryDirectory(prefix="nuqta-gguf-") as temporary:
+            path = Path(temporary) / "line.png"
+            for index in range(1, count + 1):
+                crop = main.crop_visual_line(img, bands, index - 1, count) if bands else img
+                prepared = document_preprocess.preprocess_document(crop, target_width=1000, apply_orientation=False).image
+                _nuqta_line_canvas(prepared).save(path)
+                command = [executable, "-m", str(model), "--mmproj", str(projector), "--image", str(path),
+                    "-p", NUQTA_PROMPT, "-t", "1", "-tb", "1", "-c", os.getenv("NUQTA_CONTEXT", "512"),
+                    "-b", "4", "-ub", "1", "-n", os.getenv("NUQTA_LINE_MAX_TOKENS", "128"),
+                    "--no-warmup", "--image-min-tokens", "16", "--image-max-tokens", "128",
+                    "--no-mmproj-offload", "-ngl", "0", "--temp", "0", "--load-mode", "mmap"]
+                result = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                    timeout=float(os.getenv("NUQTA_TIMEOUT", "900")),
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                if result.returncode:
+                    raise RuntimeError(f"Nuqta GGUF exited {result.returncode}: {result.stderr[-500:]}")
+                text, loop = _truncate_repetition_loop(_clean_nuqta_output(result.stdout))
+                loop_detected |= loop
+                lines.extend(_clean_lines(text.splitlines()))
+                print(f"Nuqta GGUF line {index}/{count}", flush=True)
+        return NuqtaResult(engine, lines, time.perf_counter() - started,
+            error=None if lines else "Fine-tuned Nuqta GGUF returned no transcription",
+            executable=executable, loop_detected=loop_detected,
+            warning="Quantized weights and small inference buffers; output quality requires evaluation.")
+    except Exception as exc:
+        return NuqtaResult(engine, [], time.perf_counter() - started, error=str(exc), executable=executable)

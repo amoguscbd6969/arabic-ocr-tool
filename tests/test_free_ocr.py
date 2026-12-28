@@ -1,6 +1,43 @@
+import json
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
 
 import free_ocr
+
+
+class LowMemoryLoaderTests(unittest.TestCase):
+    def test_nuqta_failure_preserves_crnn_without_claiming_agreement(self):
+        import main
+        import paid_ocr
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            image = root / "snippet.png"
+            Image.new("RGB", (256, 64), "white").save(image)
+            with patch.object(paid_ocr, "ACTIVE_MODEL_PROFILE", "free"), \
+                 patch.object(paid_ocr, "classify_document", side_effect=paid_ocr.RemoteOCRUnavailable("offline")), \
+                 patch.object(free_ocr, "recognize_crnn", return_value=free_ocr.LocalOCRResult("CRNN", ["نص"], 0)), \
+                 patch.object(free_ocr, "recognize_finetuned_nuqta", return_value=free_ocr.NuqtaResult("Nuqta", [], 0, error="empty")):
+                output = main.process(str(image), log_dir=root / "log", output_path=root / "final.txt")
+            self.assertEqual(output.read_text(encoding="utf-8"), "نص")
+            report = json.loads((root / "log" / "snippet.final.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["local_nuqta"]["error"], "empty")
+            self.assertEqual(report["lines"][0]["flag"], "local_unverified")
+
+    @patch.dict(os.environ, {"NUQTA_RUNTIME": "gguf", "CRNN_CHILD": ""})
+    @patch("free_ocr._load_model")
+    @patch("free_ocr.subprocess.run", return_value=subprocess.CompletedProcess([], -9, "", ""))
+    def test_crnn_child_oom_does_not_load_torch_in_job_process(self, run, load):
+        result = free_ocr.recognize_crnn(Image.new("RGB", (64, 32), "white"))
+        self.assertEqual(result.lines, [])
+        self.assertIn("exited -9", result.error)
+        load.assert_not_called()
+        self.assertEqual(run.call_args.kwargs["env"]["CRNN_CHILD"], "1")
 
 
 class NuqtaLoopGuardTests(unittest.TestCase):
