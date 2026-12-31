@@ -39,8 +39,11 @@ describe('plan suggestions', () => {
       .toEqual(['openrouter/free', 'x/model:free']);
   });
   it('adds tested OCR alternatives without changing the preset or judge list', () => {
-    const lite = ['openai/gpt-6-luna', 'openai/gpt-6-luna-pro', 'google/gemini-2.5-flash-lite', 'google/gemma-3-27b-it'];
-    const manual = ['openai/gpt-4.1-nano', 'meta/muse-ember', 'z-ai/glm-5.3-flash:tee'];
+    const lite = [
+      'openai/gpt-6-luna', 'openai/gpt-6-luna-pro', 'google/gemini-2.5-flash-lite',
+      'google/gemma-3-27b-it', 'meta/muse-ember', 'z-ai/glm-5.3-flash:tee',
+    ];
+    const manual = ['openai/gpt-4.1-nano'];
     const ids = [...lite, ...manual, 'google/gemini-4-carbon', 'anthropic/claude-opus-5.5', 'openai/gpt-6-astra-pro'];
     const catalog = { ...config, model_catalog: ids.map(id => ({ id })) };
     const choices = (plan: 'lite' | 'high' | 'max', all = false, judge = false) =>

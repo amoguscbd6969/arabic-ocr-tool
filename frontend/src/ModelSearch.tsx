@@ -6,10 +6,10 @@ type RemoteModel = { id: string; architecture?: { input_modalities?: string[]; o
 const free = (id: string) => id === 'openrouter/free' || id.endsWith(':free');
 
 // Keep the tested alternatives separate from the models actually used by default.
-// Nano scored poorly on both handwriting samples. Muse and GLM had no scored output.
 const liteAlternatives = [
   'google/gemini-2.5-flash-lite', 'google/gemma-3-27b-it',
   'openai/gpt-6-luna', 'openai/gpt-6-luna-pro',
+  'meta/muse-ember', 'z-ai/glm-5.3-flash:tee',
 ];
 const ocrAlternatives: Record<Plan, string[]> = {
   free: ['google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
