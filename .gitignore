@@ -8,6 +8,7 @@
 .vscode/
 .idea/
 TODO
+ARCHITECTURE_GRAPH.md
 
 # Python, notebook, and tool caches
 __pycache__/

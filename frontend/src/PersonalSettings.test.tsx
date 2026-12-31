@@ -26,6 +26,14 @@ describe('personal defaults', () => {
     expect(html).toContain('Personal settings');
     expect(html).toContain('Free models');
     expect(html).toMatch(/<option value="fast" disabled=""/);
+    expect(html).toContain('Data on this device');
+    expect(html).toContain('Export encrypted backup');
+    for (const anchor of ['#settings-general', '#settings-translation', '#settings-models', '#settings-data']) {
+      expect(html).toContain(`href="${anchor}"`);
+    }
+    for (const label of ['Free', 'Lite', 'High', 'Max']) {
+      expect(html).toContain(`>${label}</button>`);
+    }
     expect(uiText('ar', 'settings')).toBe('الإعدادات الشخصية');
   });
   it('localizes the input workspace without translating submitted text', () => {

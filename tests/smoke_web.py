@@ -2,6 +2,7 @@
 import json
 import sys
 import time
+import uuid
 
 import requests
 
@@ -16,6 +17,13 @@ assert client.get(f"{base}/api/health", timeout=10).json()["status"] == "ok"
 config = client.get(f"{base}/api/config", timeout=10).json()
 session = client.get(f"{base}/api/session", timeout=10).json()
 assert "has_key" not in session
+response = client.post(
+    f"{base}/api/auth/password/register",
+    json={"email": f"smoke-{uuid.uuid4().hex}@example.test", "password": uuid.uuid4().hex},
+    headers={"Origin": base, "X-CSRF-Token": session["csrf"]}, timeout=30,
+)
+response.raise_for_status()
+session = response.json()
 options = {
     "mode": "ocr", "profile": "lite", "evolution": False,
     "models": {**config["profiles"]["lite"], "translation_judge": config["translation_judges"]["lite"]},

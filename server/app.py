@@ -16,17 +16,19 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from server.config import EXTENSIONS, FREE_MODEL, FREE_FALLBACKS, LOCAL_MODEL, MODEL_CATALOG, MULTILINGUAL_MODEL, PROFILES, ROOT, TRANSLATION_JUDGES
-from server.security import Session
+from server import accounts
+from server.security import SESSION_TTL, Session
 
 DATA = Path(os.getenv("STUDIO_DATA_DIR", str(ROOT / "tmp" / "studio"))).resolve()
 DATA.mkdir(parents=True, exist_ok=True)
@@ -34,6 +36,8 @@ MAX_BYTES = 25 * 1024 * 1024
 SESSIONS: dict[str, Session] = {}
 JOBS: dict[str, dict] = {}
 LOCK = threading.RLock()
+AUTH_LIMITS: dict[tuple[str, str], tuple[int, float]] = {}
+PASSWORD_WORK = threading.BoundedSemaphore(2)
 POOL = ThreadPoolExecutor(max_workers=max(1, int(os.getenv("STUDIO_MAX_WORKERS", "2"))))
 JOB_TIMEOUT = max(60, int(os.getenv("STUDIO_JOB_TIMEOUT", "1800")))
 ALLOWED_ORIGINS = {origin.strip() for origin in os.getenv("STUDIO_ORIGINS", "http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8888,http://127.0.0.1:8888").split(",") if origin.strip()}
@@ -119,6 +123,13 @@ def session_for(request: Request, mutate: bool = False) -> tuple[str, Session]:
     return sid, session
 
 
+def require_account(request: Request, mutate: bool = False):
+    sid, session = session_for(request, mutate)
+    if not session.user:
+        raise HTTPException(401, "Hãy đăng nhập để sử dụng OCR.")
+    return sid, session
+
+
 def cleanup():
     now = time.time()
     with LOCK:
@@ -128,6 +139,9 @@ def cleanup():
         for sid, session in list(SESSIONS.items()):
             if session.expires < now:
                 SESSIONS.pop(sid)
+        for key, (_, until) in list(AUTH_LIMITS.items()):
+            if until < now:
+                AUTH_LIMITS.pop(key)
 
 
 @app.get("/api/health")
@@ -154,10 +168,156 @@ def get_session(request: Request, response: Response):
     with LOCK:
         if sid not in SESSIONS:
             sid = secrets.token_urlsafe(32)
-            SESSIONS[sid] = Session()
+            SESSIONS[sid] = Session(expires=time.time() + 900)
         session = SESSIONS[sid]
-    response.set_cookie("studio_session", sid, httponly=True, samesite="strict", secure=os.getenv("STUDIO_SECURE_COOKIE") == "1", path="/api")
-    return {"csrf": session.csrf, "expires_at": session.expires}
+    session_cookie(response, sid, session)
+    return session_payload(session)
+
+
+def session_cookie(response, sid, session):
+    # A Google authorization redirect is a top-level GET that needs this cookie.
+    response.set_cookie("studio_session", sid, httponly=True, samesite="lax",
+                        secure=os.getenv("STUDIO_SECURE_COOKIE") == "1",
+                        path="/api", max_age=max(1, int(session.expires - time.time())))
+
+
+def session_payload(session):
+    return {"csrf": session.csrf, "expires_at": session.expires, "user": session.user,
+            "google_enabled": accounts.google_settings() is not None}
+
+
+def rotate_session(response, old_sid, user=None):
+    sid = secrets.token_urlsafe(32)
+    session = Session(user=user, expires=time.time() + (SESSION_TTL if user else 900))
+    with LOCK:
+        SESSIONS.pop(old_sid, None)
+        SESSIONS[sid] = session
+        for job in JOBS.values():
+            if job["owner"] == old_sid and job["status"] in {"uploading", "queued", "running"}:
+                job.update(status="cancelled", finished=time.time())
+                if job.get("pending"):
+                    job["pending"]["event"].set()
+                if job.get("process"):
+                    stop_process(job["process"])
+    session_cookie(response, sid, session)
+    return session_payload(session)
+
+
+class Credentials(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr = Field(max_length=72)
+
+
+def normalized_email(value):
+    email = value.strip().casefold()
+    if len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+        raise HTTPException(422, "Địa chỉ email không hợp lệ.")
+    return email
+
+
+def limit_auth(request, email=None):
+    keys = [(("ip", request.client.host if request.client else "unknown"), 20)]
+    if email:
+        keys.append((("email", email), 8))
+    now = time.time()
+    with LOCK:
+        for key, maximum in keys:
+            count, until = AUTH_LIMITS.get(key, (0, now + 300))
+            if count >= maximum:
+                raise HTTPException(429, "Quá nhiều lần thử. Hãy đợi vài phút.",
+                                    headers={"Retry-After": str(max(1, int(until - now)))})
+            AUTH_LIMITS[key] = count + 1, until
+
+
+@app.exception_handler(accounts.AccountsUnavailable)
+def unavailable_accounts(request, exc):
+    return JSONResponse({"detail": "Kho tài khoản chưa được cấu hình hoặc tạm thời không truy cập được."},
+                        status_code=503)
+
+
+@app.post("/api/auth/password/{action}")
+def password_auth(action: Literal["register", "login"], credentials: Credentials, request: Request,
+                  response: Response):
+    sid, session = session_for(request, True)
+    if session.user:
+        raise HTTPException(409, "Hãy đăng xuất trước khi đổi tài khoản.")
+    email = normalized_email(credentials.email)
+    raw = credentials.password.get_secret_value()
+    password = raw.encode("utf-8")
+    if len(password) > 72 or (action == "register" and len(raw) < 12):
+        raise HTTPException(422, "Mật khẩu mới cần ít nhất 12 ký tự và tối đa 72 byte UTF-8.")
+    limit_auth(request, email)
+    if not PASSWORD_WORK.acquire(blocking=False):
+        raise HTTPException(429, "Đang xử lý đăng nhập khác. Hãy thử lại.", headers={"Retry-After": "3"})
+    try:
+        if action == "register":
+            try:
+                user = accounts.create_account(email, password_hash=accounts.hash_password(password))
+            except accounts.AccountConflict:
+                raise HTTPException(409, "Không thể đăng ký email này. Hãy thử đăng nhập.") from None
+        else:
+            user = accounts.authenticate(email, password)
+            if user is None:
+                raise HTTPException(401, "Email hoặc mật khẩu không đúng.")
+    finally:
+        PASSWORD_WORK.release()
+    return rotate_session(response, sid, user)
+
+
+def google_failure(code):
+    return RedirectResponse("/?" + urlencode({"login_error": code}), status_code=303)
+
+
+@app.get("/api/auth/google/start")
+def google_start(request: Request):
+    if not (settings := accounts.google_settings()):
+        return google_failure("google_unavailable")
+    limit_auth(request)
+    # The login page has already fetched /api/session and set the cookie.
+    _, session = session_for(request)
+    if session.user:
+        return RedirectResponse("/", status_code=303)
+    client, _, redirect = settings
+    state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
+    with LOCK:
+        session.google = state, nonce, verifier, time.time() + 600
+    query = urlencode({"client_id": client, "redirect_uri": redirect, "response_type": "code",
+                       "scope": "openid email", "state": state, "nonce": nonce,
+                       "code_challenge": accounts.pkce_challenge(verifier), "code_challenge_method": "S256"})
+    return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{query}", status_code=303)
+
+
+@app.get("/api/auth/google/callback")
+def google_callback(request: Request, code: str = "", state: str = ""):
+    if not (settings := accounts.google_settings()):
+        return google_failure("google_unavailable")
+    try:
+        sid, session = session_for(request)
+    except HTTPException:
+        return google_failure("google_failed")
+    with LOCK:
+        if session.user or not session.google or not secrets.compare_digest(session.google[0], state):
+            return google_failure("google_failed")
+        _, nonce, verifier, expiry = session.google
+        session.google = None
+    if not code or time.time() >= expiry:
+        return google_failure("google_failed")
+    try:
+        subject, email = accounts.google_identity(settings, code, verifier, nonce)
+        user = accounts.create_account(normalized_email(email), google_sub=subject)
+    except accounts.AccountsUnavailable:
+        return google_failure("storage_unavailable")
+    except Exception:
+        return google_failure("google_failed")
+    response = RedirectResponse("/", status_code=303)
+    rotate_session(response, sid, user)
+    return response
+
+
+@app.post("/api/auth/logout")
+def logout(request: Request, response: Response):
+    sid, _ = require_account(request, True)
+    return rotate_session(response, sid)
 
 
 class Options(BaseModel):
@@ -202,7 +362,7 @@ class Options(BaseModel):
 
 
 def owned_job(jid: str, request: Request, mutate: bool = False):
-    sid, _ = session_for(request, mutate)
+    sid, _ = require_account(request, mutate)
     with LOCK:
         job = JOBS.get(jid)
         if not job or job["owner"] != sid:
@@ -229,9 +389,13 @@ def run_job(jid: str, payload: dict):
             if JOBS[jid]["status"] == "cancelled":
                 return
             JOBS[jid]["status"] = "running"
+        worker_env = os.environ.copy()
+        for secret_name in ("STUDIO_ACCOUNT_DATABASE_URL", "GOOGLE_CLIENT_SECRET", "HF_TOKEN"):
+            worker_env.pop(secret_name, None)
+        worker_env.update(PYTHONIOENCODING="utf-8", PYTHON_DOTENV_DISABLED="1")
         process = subprocess.Popen([sys.executable, "-m", "server.worker"], cwd=ROOT, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-            start_new_session=os.name == "posix", env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHON_DOTENV_DISABLED": "1"})
+            start_new_session=os.name == "posix", env=worker_env)
         with LOCK:
             JOBS[jid]["process"] = process
         process.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -299,7 +463,7 @@ def run_job(jid: str, payload: dict):
 
 @app.post("/api/jobs", status_code=202)
 async def create_job(request: Request, options: str = Form(...), files: list[UploadFile] = File(default=[])):
-    sid, _ = session_for(request, True)
+    sid, _ = require_account(request, True)
     try:
         parsed = Options.model_validate_json(options)
     except ValidationError:

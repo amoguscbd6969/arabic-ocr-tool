@@ -13,8 +13,13 @@ services:
       STUDIO_ORIGINS: ${STUDIO_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:5173,http://127.0.0.1:5173,http://localhost:8888,http://127.0.0.1:8888}
       TMPDIR: /app/tmp/studio
       NUQTA_ADAPTER_DIR: /app/models/nuqta-finetuned
+      STUDIO_ACCOUNT_DB_PATH: /app/account-data/accounts.sqlite3
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
     volumes:
       - studio-model-cache:/app/cache
+      - studio-accounts:/app/account-data
       - ./models:/app/models:ro
     tmpfs:
       - /app/tmp/studio:size=1073741824,mode=1777
@@ -34,3 +39,4 @@ services:
     cap_drop: [ALL]
 volumes:
   studio-model-cache:
+  studio-accounts:

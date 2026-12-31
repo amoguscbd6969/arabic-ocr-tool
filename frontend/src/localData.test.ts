@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { activeKey, addLocalKey, deleteLocalJob, exportLocalBackup, importLocalBackup, localHistory, localKeys, localPreferences, manageLocalKey, saveLocalJob, saveLocalPreferences, serveProviderRequest } from './localData';
+import { activeKey, addLocalKey, deleteLocalJob, exportLocalBackup, importLocalBackup, localHistory, localKeys, localPreferences, manageLocalKey, saveLocalJob, saveLocalPreferences, selectAccountStorage, serveProviderRequest } from './localData';
 import { defaultPreferences } from './config';
 import { directProvider, providerBody } from './providers';
 
@@ -12,6 +12,19 @@ beforeEach(async () => {
 });
 
 describe('browser-only data', () => {
+  it('isolates locally encrypted keys between accounts on the same browser', async () => {
+    try {
+      selectAccountStorage('account-a');
+      const token = 'sk-or-test-account-a-key-123456789';
+      await addLocalKey('A', token);
+      selectAccountStorage('account-b');
+      expect(await localKeys()).toEqual({ keys: [], has_key: false });
+      selectAccountStorage('account-a');
+      expect(await activeKey()).toBe(token);
+    } finally {
+      selectAccountStorage(null);
+    }
+  });
   it('keeps independent provider keys active and restores them from backups', async () => {
     const router = 'sk-or-test-provider-key-123456789012';
     const google = 'AIza-test-google-provider-key-123456789';

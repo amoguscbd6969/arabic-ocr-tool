@@ -5,6 +5,29 @@ import { useUI } from './Locale';
 type RemoteModel = { id: string; architecture?: { input_modalities?: string[]; output_modalities?: string[] } };
 const free = (id: string) => id === 'openrouter/free' || id.endsWith(':free');
 
+// Keep the tested alternatives separate from the models actually used by default.
+// Nano scored poorly on both handwriting samples. Muse and GLM had no scored output.
+const liteAlternatives = [
+  'google/gemini-2.5-flash-lite', 'google/gemma-3-27b-it',
+  'openai/gpt-6-luna', 'openai/gpt-6-luna-pro',
+];
+const ocrAlternatives: Record<Plan, string[]> = {
+  free: ['google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'],
+  lite: liteAlternatives,
+  high: [...liteAlternatives, 'google/gemini-4-carbon'],
+  max: ['anthropic/claude-opus-5.5', 'openai/gpt-6-astra-pro'],
+};
+
+// Historical prices and translation models also appear in the built-in catalog.
+const excludedFromOcr = new Set([
+  'inclusionai/ling-3.0-flash-vl', 'thinkingmachines/inkling:free',
+  'nvidia/nemotron-3-super-120b-a12b:free',
+]);
+
+export function freeVisionOptions(options: ModelOption[]) {
+  return options.filter(({ id }) => free(id) && !excludedFromOcr.has(id));
+}
+
 export function planOptions(config: Config, plan: Plan, fallbacks: string[], all: boolean,
                             remote: RemoteModel[] = [], judge = false): ModelOption[] {
   const catalog: ModelOption[] = config.model_catalog ?? config.model_options.map(id => ({ id }));
@@ -12,6 +35,11 @@ export function planOptions(config: Config, plan: Plan, fallbacks: string[], all
   const suggested = new Set(Object.values(config.profiles[plan]));
   if (judge) suggested.add(config.translation_judges[plan]);
   if (plan === 'free') fallbacks.filter(free).forEach(id => suggested.add(id));
+  if (!judge) {
+    for (const id of ocrAlternatives[plan]) {
+      if (known.has(id)) suggested.add(id);
+    }
+  }
   const ids = new Set(suggested);
   if (all) {
     if (remote.length) {
@@ -24,6 +52,7 @@ export function planOptions(config: Config, plan: Plan, fallbacks: string[], all
     } else catalog.forEach(item => ids.add(item.id));
   }
   return [...ids].map(id => known.get(id) ?? { id }).filter(item => {
+    if (!judge && excludedFromOcr.has(item.id)) return false;
     if (judge && (item.id === autoModel || item.kind === 'local')) return false;
     if (plan !== 'free') return true;
     return free(item.id) || item.id === autoModel || item.kind === 'local';

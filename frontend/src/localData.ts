@@ -6,9 +6,17 @@ export type LocalKey = { id: string; name: string; provider?: Provider; suffix: 
 type PublicKey = Omit<LocalKey, 'fingerprint' | 'encrypted' | 'iv'>;
 export type KeyList = { keys: PublicKey[]; has_key: boolean };
 let database: Promise<IDBDatabase> | undefined;
+let databaseName = 'arabic-ocr-private';
+export function selectAccountStorage(accountId: string | null) {
+  const name = accountId ? `arabic-ocr-private-${accountId}` : 'arabic-ocr-private';
+  if (databaseName === name) return;
+  void database?.then(db => db.close(), () => {});
+  database = undefined;
+  databaseName = name;
+}
 function openDatabase() {
   database ??= new Promise<IDBDatabase>((resolve, reject) => {
-  const request = indexedDB.open('arabic-ocr-private', 1);
+  const request = indexedDB.open(databaseName, 1);
   request.onupgradeneeded = () => { for (const name of ['keys', 'history', 'settings']) request.result.createObjectStore(name, { keyPath: 'id' }); };
   request.onsuccess = () => resolve(request.result);
   request.onerror = () => reject(request.error);

@@ -14,7 +14,7 @@ RUN if [ "$WITH_LOCAL_MODELS" = "true" ]; then \
       pip install --no-cache-dir -r requirements-web-local.txt; fi
 COPY *.py ./
 COPY server ./server
-RUN useradd --create-home --uid 10001 studio && mkdir -p /app/tmp/studio /app/cache /app/models \
+RUN useradd --create-home --uid 10001 studio && mkdir -p /app/tmp/studio /app/cache /app/models /app/account-data \
     && chown -R studio:studio /app
 USER studio
 EXPOSE 8000

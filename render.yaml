@@ -15,6 +15,14 @@ services:
     envVars:
       - key: HF_TOKEN
         sync: false
+      - key: STUDIO_ACCOUNT_DATABASE_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        value: https://arabic-ocr-tool-v990.onrender.com/api/auth/google/callback
       - key: LOCAL_MODELS_SOURCE
         value: huggingface
       - key: LOCAL_MODELS_DIR

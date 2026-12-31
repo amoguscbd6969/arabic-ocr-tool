@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ModelSelect, { filterModels } from './ModelSelect';
-import { planOptions, ModelSearchToggle, useModelSearch } from './ModelSearch';
+import { freeVisionOptions, planOptions, ModelSearchToggle, useModelSearch } from './ModelSearch';
 import { autoModel, type Config } from './config';
 
 describe('plan suggestions', () => {
@@ -37,6 +37,28 @@ describe('plan suggestions', () => {
       .toEqual([autoModel, 'local/ocr', 'x/model:free', 'g/vision:free']);
     expect(planOptions(config, 'free', routes, false, [], true).map(m => m.id))
       .toEqual(['openrouter/free', 'x/model:free']);
+  });
+  it('adds tested OCR alternatives without changing the preset or judge list', () => {
+    const lite = ['openai/gpt-6-luna', 'openai/gpt-6-luna-pro', 'google/gemini-2.5-flash-lite', 'google/gemma-3-27b-it'];
+    const manual = ['openai/gpt-4.1-nano', 'meta/muse-ember', 'z-ai/glm-5.3-flash:tee'];
+    const ids = [...lite, ...manual, 'google/gemini-4-carbon', 'anthropic/claude-opus-5.5', 'openai/gpt-6-astra-pro'];
+    const catalog = { ...config, model_catalog: ids.map(id => ({ id })) };
+    const choices = (plan: 'lite' | 'high' | 'max', all = false, judge = false) =>
+      planOptions(catalog, plan, [], all, [], judge).map(item => item.id);
+    expect(choices('lite')).toEqual(expect.arrayContaining(lite));
+    expect(choices('high')).toEqual(expect.arrayContaining([...lite, 'google/gemini-4-carbon']));
+    expect(choices('max')).toEqual(['g/carbon', 'anthropic/claude-opus-5.5', 'openai/gpt-6-astra-pro']);
+    expect(choices('lite', false, true)).not.toContain(lite[0]);
+    expect(choices('lite', true)).toEqual(expect.arrayContaining(manual));
+    expect(choices('lite').filter(id => manual.includes(id))).toEqual([]);
+    expect(config.profiles.lite.secondary).toBe('b/seed');
+  });
+  it('filters retired and translation-only entries out of offline OCR and fallback options', () => {
+    const retired = ['thinkingmachines/inkling:free', 'inclusionai/ling-3.0-flash-vl', 'nvidia/nemotron-3-super-120b-a12b:free'];
+    const catalog = [...retired, 'openrouter/free'].map(id => ({ id }));
+    expect(freeVisionOptions(catalog)).toEqual([{ id: 'openrouter/free' }]);
+    const options = planOptions({ ...config, model_catalog: catalog }, 'free', retired, true);
+    expect(options.filter(m => retired.includes(m.id))).toEqual([]);
   });
 });
 

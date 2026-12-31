@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeftRight, ArrowRight, Check, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, FileCheck2, FileText, KeyRound, Languages, LoaderCircle, LockKeyhole, Menu, Plus, ScanLine, Settings2, ShieldCheck, Sparkles, Trash2, X } from 'lucide-react';
 import { api, ApiError } from './api';
+import type { Session as AccountSession } from './AccountGate';
 import { providers, type Provider } from './providers';
 import { localKeys, addLocalKey, manageLocalKey, localHistory, readLocalJob, saveLocalJob, deleteLocalJob, localPreferences, saveLocalPreferences, serveProviderRequest } from './localData';
 import { LanguageContext, localized } from './Locale';
@@ -17,9 +18,7 @@ import { defaults, detectPlan, planInfo, plans, roles, type Config, type Mode, t
 
 type SavedKey = { id: string; name: string; provider?: Provider; suffix: string; created: number; active: boolean; paused: boolean };
 type KeyList = { keys: SavedKey[]; has_key: boolean };
-type Session = { csrf: string; has_key: boolean };
-const bootstrap = async () => { const [config, session] = await Promise.all([api<Config>('/config'), api<Session>('/session')]); return [config, session, await localPreferences()] as const; };
-let initialData = bootstrap();
+type Session = AccountSession & { has_key: boolean };
 const modes = [
   { id: 'ocr', label: 'Nhận dạng OCR', icon: ScanLine, title: 'Đọc tài liệu. Giữ trọn ý nghĩa.', description: 'Biến hình ảnh và tài liệu tiếng Ả Rập thành văn bản, qua nhiều lượt đối chiếu độc lập.' },
   { id: 'ocr_translate', label: 'OCR + Dịch', icon: Languages, title: 'Từ tài liệu đến bản dịch.', description: 'Nhận dạng tiếng Ả Rập, kiểm tra chéo và dịch sang ngôn ngữ bạn chọn.' },
@@ -30,7 +29,7 @@ const modes = [
 const languages = [['vi', 'Tiếng Việt'], ['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['it', 'Italiano'], ['pt', 'Português'], ['ru', 'Русский'], ['zh', '中文'], ['ja', '日本語'], ['ko', '한국어'], ['tr', 'Türkçe'], ['id', 'Bahasa Indonesia']];
 const supported = '.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.pdf,.doc,.docx,.ppt,.pptx,.ptt,.pttx,.xls,.xlsx,.csv,.tsv,.txt';
 
-export default function App() {
+export default function App({ accountSession }: { accountSession: AccountSession }) {
   const [config, setConfig] = useState<Config>();
   const rawConfig = useRef<Config | undefined>(undefined);
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
@@ -38,7 +37,8 @@ export default function App() {
   const [savingPreferences, setSavingPreferences] = useState(false);
   const tr = (text: string) => localized(preferences.language, text);
   const t = (key: string) => uiText(preferences.language, key);
-  const [session, setSession] = useState<Session>();
+  const [session, setSession] = useState<Session>({ ...accountSession, has_key: false });
+  const [loggingOut, setLoggingOut] = useState(false);
   const [mode, setMode] = useState<Mode>('ocr');
   const { workspace, field, replace } = useWorkspaces(mode);
   const [files, setFiles] = field('files');
@@ -88,11 +88,16 @@ export default function App() {
   const ocrOptions = catalog ? planOptions(catalog, basePlan, preferences.free_fallback_models, search.all, search.remote) : [];
   const judgeOptions = catalog ? planOptions(catalog, preferences.translation_profile, preferences.free_fallback_models, search.all, search.remote, true) : [];
   const isEvaluation = mode.startsWith('evaluate');
+  const usesOcrPlan = mode === 'ocr' || mode === 'ocr_translate' || mode === 'evaluate_ocr';
+  const showOcrModels = mode === 'ocr' || mode === 'ocr_translate';
+  const showEvalOcrModels = mode === 'evaluate_ocr';
+  const showJudgeModel = mode === 'evaluate_translation' || (mode === 'translate' || mode === 'ocr_translate') && translationMode === 'verified';
+  const showAnyModel = showOcrModels || showEvalOcrModels || showJudgeModel;
 
   useEffect(() => {
     let alive = true;
-    initialData.then(([settings, current, savedPreferences]) => {
-      if (alive) { rawConfig.current = settings; setSession(current); applyPreferences(savedPreferences, settings); void localKeys().then(updateKeys).catch(err => showError(message(err))); void localHistory().then(items => { if (alive) { setHistory(items); const active = items.find(item => ['queued', 'running'].includes(item.status)); if (active) void openHistory(active); } }).catch(err => showError(message(err))); void navigator.storage?.persist?.(); }
+    Promise.all([api<Config>('/config'), localPreferences()]).then(([settings, savedPreferences]) => {
+      if (alive) { rawConfig.current = settings; applyPreferences(savedPreferences, settings); void localKeys().then(updateKeys).catch(err => showError(message(err))); void localHistory().then(items => { if (alive) { setHistory(items); const active = items.find(item => ['queued', 'running'].includes(item.status)); if (active) void openHistory(active); } }).catch(err => showError(message(err))); void navigator.storage?.persist?.(); }
     }).catch(() => { if (alive) showError(tr("Không kết nối được API qua /api. Kiểm tra backend hoặc cấu hình proxy Vite rồi tải lại trang.")); });
     return () => { alive = false; };
   }, []);
@@ -167,7 +172,7 @@ export default function App() {
         }
       } catch (err) {
         if (err instanceof ApiError && [401, 404].includes(err.status)) {
-          if (err.status === 401) { const refreshed = await api<Session>('/session'); setSession(current => ({ ...refreshed, has_key: current?.has_key ?? false })); }
+          if (err.status === 401) { location.reload(); return; }
           const saved = await readLocalJob(job.id);
           if (saved) {
             const failed = { ...saved, status: 'failed', result: { error: 'Server đã khởi động lại hoặc hết phiên. Input vẫn nằm local để chạy lại.' } };
@@ -369,7 +374,20 @@ export default function App() {
     setSelectedFile(0); showError(''); setToast(tr("Đã thêm TXT mẫu. Nhấn chạy để thử luồng trích xuất, không cần API key."));
   }
 
-  return <LanguageContext.Provider value={preferences.language}><div className={`app-shell ${personalPage ? 'personal-settings-shell' : ''}`}>
+  async function signOut() {
+    setLoggingOut(true);
+    try {
+      await api('/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': session.csrf } });
+      location.replace('/');
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) location.reload();
+      else showError(message(err));
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
+  return <LanguageContext.Provider value={preferences.language}><div className={`app-shell ${personalPage || keyPage ? 'personal-settings-shell' : ''}`}>
     {sidebarOpen && <button className="mobile-scrim" aria-label={tr("Đóng menu")} onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
       <a className="brand" href="/" aria-label="Arabic OCR Pipeline">
@@ -386,7 +404,11 @@ export default function App() {
       <button className={`nav-item ${personalPage ? 'active' : ''}`} aria-current={personalPage ? 'page' : undefined} disabled={!session || busy} onClick={() => { setPersonalPage(true); setKeyPage(false); setKey(''); setSidebarOpen(false); showError(''); }}><Settings2 size={18} /><span>{t('settings')}</span></button>
       <div className="sidebar-bottom">
         <button className="help-link" onClick={() => setHelpOpen(true)}><CircleHelp size={17} />{t('help')}<ArrowRight size={14} /></button>
-        <div className="user-profile"><span className="profile-avatar">A</span><span>Local workspace<small>Arabic OCR Pipeline</small></span><span className="version">v0.1</span></div>
+        <div className="user-profile account-profile">
+          <span className="profile-avatar" aria-hidden="true">{session.user?.email[0].toUpperCase()}</span>
+          <span className="account-profile-name" title={session.user?.email}>{session.user?.email}</span>
+          <button className="text-button" disabled={loggingOut} onClick={() => void signOut()}>{tr("Đăng xuất")}</button>
+        </div>
       </div>
     </aside>
 
@@ -400,7 +422,7 @@ export default function App() {
 
       <h2>{tr("Key trên thiết bị này")}</h2>
       <p>{tr("Key chỉ lưu trên thiết bị này và được gửi trực tiếp tới provider tương ứng. Mỗi provider có một key đang dùng riêng.")}</p>
-      <div className="key-manager-actions"><label className="field-label" htmlFor="key-provider">{tr("Nhà cung cấp")}</label><select id="key-provider" className="key-input" style={{ width: 'auto', maxWidth: '100%' }} value={keyProvider} disabled={keyBusy} onChange={event => { setKeyProvider(event.target.value as Provider); setKey(''); }}>{Object.entries(providers).map(([id, provider]) => <option key={id} value={id}>{provider.name}</option>)}</select><a className="button primary" href={providers[keyProvider].keysUrl} target="_blank" rel="noreferrer">{tr("Tạo key tại provider")}<ArrowRight size={14} /></a><button className="button secondary" disabled={keyBusy} onClick={() => setAddingKey(true)}><Plus size={14} />{tr("Thêm key trên thiết bị")}</button></div>
+      <div className="key-manager-actions"><div className="key-provider-field"><label className="field-label" htmlFor="key-provider">{tr("Nhà cung cấp")}</label><select id="key-provider" className="key-provider-select" value={keyProvider} disabled={keyBusy} onChange={event => { setKeyProvider(event.target.value as Provider); setKey(''); }}>{Object.entries(providers).map(([id, provider]) => <option key={id} value={id}>{provider.name}</option>)}</select></div><a className="button primary" href={providers[keyProvider].keysUrl} target="_blank" rel="noreferrer">{tr("Tạo key tại provider")}<ArrowRight size={14} /></a><button className="button secondary" disabled={keyBusy} onClick={() => setAddingKey(true)}><Plus size={14} />{tr("Thêm key trên thiết bị")}</button></div>
       <p className="small muted">{tr("Chọn provider rồi dán key có sẵn. Model dùng key của provider tương ứng nếu đang hoạt động; nếu chưa có thì dùng OpenRouter. Các model :free và Free models · Auto vẫn dùng OpenRouter.")}</p>
       <p className="small muted">{tr("Google API dùng quota và bảng giá của project Google. Nhập key không tự chuyển plan thành miễn phí. Chi phí ước tính hiện dựa trên giá OpenRouter; số dư chỉ hỗ trợ OpenRouter.")}</p>
       <div className="keys-table-wrap"><table className="keys-table"><caption className="sr-only">{tr("Các API key đã lưu")}</caption><thead><tr><th scope="col">{tr("Tên key")}</th><th scope="col">{tr("Nhà cung cấp")}</th><th scope="col">Key</th><th scope="col">{tr("Ngày thêm")}</th><th scope="col">{tr("Trạng thái")}</th><th scope="col">{tr("Thao tác")}</th></tr></thead><tbody>{savedKeys.map(item => <tr key={item.id}><td><strong>{item.name}</strong></td><td>{providers[item.provider ?? 'openrouter'].name}</td><td><code>••••{item.suffix}</code></td><td>{new Date(item.created * 1000).toLocaleDateString('vi-VN')}</td><td><span className={`key-state ${item.paused ? 'paused' : item.active ? 'selected' : 'ready'}`}>{item.paused ? tr("Tạm dừng") : item.active ? tr("Đang dùng") : tr("Sẵn sàng")}</span></td><td><div className="key-row-actions">{!item.active && !item.paused && <button className="text-button" disabled={keyBusy} onClick={() => void manageKey(item.id, 'active')}>{tr("Sử dụng")}</button>}<button className="text-button" disabled={keyBusy} onClick={() => void manageKey(item.id, item.paused ? 'resume' : 'pause')}>{item.paused ? tr("Tiếp tục") : tr("Tạm dừng")}</button><button className="icon-button danger" title={tr("Gỡ key khỏi OCR")} aria-label={`Gỡ key ${item.name}`} disabled={keyBusy} onClick={() => void manageKey(item.id, 'remove')}><Trash2 size={16} /></button></div></td></tr>)}</tbody></table>{!savedKeys.length && <div className="keys-empty"><KeyRound size={28} /><h3>{tr("Chưa có key local")}</h3><p>{tr("Thêm API key của provider để sử dụng cho tác vụ.")}</p></div>}</div>
@@ -427,20 +449,43 @@ export default function App() {
             <div className="settings-tabs" role="tablist" aria-label={tr("Cấu hình và lịch sử")}><button id="settings-tab" role="tab" aria-selected={settingsTab === 'settings'} aria-controls="settings-content" className={settingsTab === 'settings' ? 'selected' : ''} onClick={() => setSettingsTab('settings')}>{tr("Cài đặt")}</button><button id="history-tab" role="tab" aria-selected={settingsTab === 'history'} aria-controls="settings-content" className={settingsTab === 'history' ? 'selected' : ''} onClick={() => setSettingsTab('history')}>{tr("Lịch sử")}{history.length > 0 && <span>{history.length}</span>}</button></div>
             <div className="settings-content" id="settings-content" role="tabpanel" aria-labelledby={settingsTab === 'settings' ? 'settings-tab' : 'history-tab'}>
               {settingsTab === 'history' ? <div className="history-panel"><h2>{tr("Tác vụ trong phiên")}</h2><p>{tr("Input và output được lưu để mở lại sau khi tải lại trang.")}</p>{history.length ? <div className="history-list">{history.map(item => <div className="history-row" key={item.id}><button disabled={busy} onClick={() => void openHistory(item)}><span className="history-icon"><FileText size={17} /></span><span>{item.result?.outputs?.[0]?.name || tr("Tác vụ xử lý")}<small>{modes.find(entry => entry.id === item.mode)?.label || 'OCR'} · {item.status === 'completed' ? tr("Hoàn tất") : item.status === 'failed' ? tr("Có lỗi") : tr("Đã dừng")}</small></span><ChevronRight size={14} /></button><button className="icon-button" aria-label={tr("Xóa tác vụ đã lưu")} disabled={['uploading', 'queued', 'running'].includes(item.status)} onClick={() => void deleteHistory(item.id)}><Trash2 size={15} /></button></div>)}</div> : <div className="history-empty"><FileText size={28} strokeWidth={1.2} /><h3>{tr("Chưa có tác vụ nào")}</h3><p>{tr("Các lần xử lý sẽ xuất hiện tại đây.")}</p></div>}</div> : <div className="settings-body">
-                <label className="inference-option"><input type="checkbox" checked={inferUnclear} disabled={busy} onChange={event => { setInferUnclear(event.target.checked); if (event.target.checked) setTranslationMode('verified'); }} /><span>{tr("Suy đoán phần khó đọc theo ngữ cảnh")}<small>{tr("Thay đổi prompt OCR, dịch và đánh giá để điền từ có khả năng phù hợp. Nội dung suy đoán có thể sai.")}</small></span></label>
-                <div className="setting-label"><label>{tr("Plan xử lý")}</label><span className={`model-count ${plan === 'custom' ? 'custom' : ''}`}>{plan === 'custom' ? tr("Tùy chỉnh") : planInfo[plan].name}</span></div>
-                <div className="plan-picker">{plans.map(item => <button key={item} disabled={busy || !config} className={plan === item ? 'selected' : ''} aria-pressed={plan === item} onClick={() => selectPlan(item)}>{planInfo[item].name}</button>)}</div>
-                <p className="setting-help">{plan === 'custom' ? tr("Model đã được điều chỉnh riêng.") : planInfo[plan].description}</p>
-                {(mode === 'ocr' || mode === 'ocr_translate') && <PreprocessPicker value={preprocessMethod} onChange={setPreprocessMethod} disabled={busy} />}
-                <div className="settings-divider" />
-                {isTranslation && <div className="translation-settings"><label className="field-label" htmlFor="target">{tr("Ngôn ngữ đích")}</label><div className="select-wrap"><select id="target" value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>{languages.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select><ChevronDown size={14} /></div>{mode !== 'evaluate_translation' && <><label className="field-label spaced" htmlFor="translation-mode">{tr("Chế độ dịch")}</label><div className="select-wrap"><select id="translation-mode" value={translationMode} disabled={busy} onChange={event => setTranslationMode(event.target.value)}><option value="verified">{tr("Verified · có kiểm chứng")}</option><option value="fast" disabled={inferUnclear}>{tr("Fast · chỉ dùng local")}</option></select><ChevronDown size={14} /></div></>}<div className="settings-divider" /></div>}
-                <div className="setting-label"><label>{tr("Mô hình")}</label><button className="reset-models" onClick={() => selectPlan(basePlan)} disabled={busy || !config} title={tr("Khôi phục model của plan đã chọn")}>{tr("Đặt lại")}</button></div>
-                <ModelSearchToggle search={search} disabled={busy || !config} />
-                <div className="model-fields">{(mode === 'translate' || mode === 'evaluate_translation' ? [] : roles.slice(0, advanced ? roles.length : 6)).map(([role, label, description]) => <div className="model-field" key={role}><span className="model-label" title={description}>{label}</span><ModelSelect label={label} role={role} value={models[role] ?? ''} restrict options={ocrOptions} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, [role]: value }))} /></div>)}
-                {isTranslation && <div className="model-field"><span className="model-label">Translation judge</span><ModelSelect label="Translation judge" role="translation_judge" value={models.translation_judge ?? ''} restrict options={judgeOptions} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, translation_judge: value }))} /></div>}</div>
-                {hasUpload && <button className="advanced-toggle" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>{advanced ? tr("Thu gọn cài đặt nâng cao") : tr("Cài đặt nâng cao")}<ChevronDown size={14} className={advanced ? 'rotated' : ''} /></button>}
-                {advanced && hasUpload && <div className="advanced-settings"><label className="field-label" htmlFor="document-mode">{tr("Đọc tài liệu")}</label><div className="select-wrap"><select id="document-mode" value={documentMode} disabled={busy} onChange={event => setDocumentMode(event.target.value)}><option value="mixed">{tr("Mixed · ưu tiên text có sẵn")}</option><option value="full-ocr">{tr("Full OCR · đọc toàn bộ trang")}</option></select><ChevronDown size={14} /></div></div>}
-                {mode !== 'translate' && !isEvaluation && <><div className="settings-divider" /><label className="toggle-field"><span><strong>Evolutionary prompting</strong><small>{tr("Blind pass, forensic và kiểm chứng cuối")}</small></span><input type="checkbox" role="switch" checked={evolution} disabled={busy} onChange={event => setEvolution(event.target.checked)} /><span className="toggle-track" /></label></>}
+                {usesOcrPlan && <div className="settings-group">
+                  <div className="setting-label"><label>{tr("Plan xử lý")}</label><span className={`model-count ${plan === 'custom' ? 'custom' : ''}`}>{plan === 'custom' ? tr("Tùy chỉnh") : planInfo[plan].name}</span></div>
+                  <div className="plan-picker">{plans.map(item => <button type="button" key={item} disabled={busy || !config} className={plan === item ? 'selected' : ''} aria-pressed={plan === item} onClick={() => selectPlan(item)}>{planInfo[item].name}</button>)}</div>
+                  <p className="setting-help">{plan === 'custom' ? tr("Model đã được điều chỉnh riêng.") : planInfo[plan].description}</p>
+                </div>}
+                {isTranslation && <div className="settings-group">
+                  <h3 className="settings-section-title">{tr("Dịch thuật")}</h3>
+                  <label className="field-label" htmlFor="target">{tr("Ngôn ngữ đích")}</label>
+                  <div className="select-wrap"><select id="target" value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>{languages.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select><ChevronDown size={14} /></div>
+                  {mode !== 'evaluate_translation' && <>
+                    <label className="field-label spaced" htmlFor="translation-mode">{tr("Chế độ dịch")}</label>
+                    <div className="select-wrap"><select id="translation-mode" value={translationMode} disabled={busy} onChange={event => setTranslationMode(event.target.value)}><option value="verified">{tr("Verified · có kiểm chứng")}</option><option value="fast" disabled={inferUnclear}>{tr("Fast · chỉ dùng local")}</option></select><ChevronDown size={14} /></div>
+                  </>}
+                </div>}
+                {showOcrModels && <div className="settings-group">
+                  <PreprocessPicker value={preprocessMethod} onChange={setPreprocessMethod} disabled={busy} />
+                </div>}
+                <div className="settings-group">
+                  <h3 className="settings-section-title">{tr("Tùy chọn xử lý")}</h3>
+                  {showOcrModels && <>
+                    <label className="field-label" htmlFor="document-mode">{tr("Đọc tài liệu")}</label>
+                    <div className="select-wrap"><select id="document-mode" value={documentMode} disabled={busy} onChange={event => setDocumentMode(event.target.value)}><option value="mixed">{tr("Mixed · ưu tiên text có sẵn")}</option><option value="full-ocr">{tr("Full OCR · đọc toàn bộ trang")}</option></select><ChevronDown size={14} /></div>
+                    <label className="toggle-field"><span><strong>Evolutionary prompting</strong><small>{tr("Blind pass, forensic và kiểm chứng cuối")}</small></span><input type="checkbox" role="switch" checked={evolution} disabled={busy} onChange={event => setEvolution(event.target.checked)} /><span className="toggle-track" /></label>
+                  </>}
+                  <label className="toggle-field"><span><strong>{tr("Suy đoán phần khó đọc theo ngữ cảnh")}</strong><small>{tr("Thay đổi prompt OCR, dịch và đánh giá để điền từ có khả năng phù hợp. Nội dung suy đoán có thể sai.")}</small></span><input type="checkbox" role="switch" checked={inferUnclear} disabled={busy} onChange={event => { setInferUnclear(event.target.checked); if (event.target.checked) setTranslationMode('verified'); }} /><span className="toggle-track" /></label>
+                </div>
+                <div className="settings-group">
+                  <div className="setting-label"><label>{tr("Mô hình")}</label>{usesOcrPlan && <button type="button" className="reset-models" onClick={() => selectPlan(basePlan)} disabled={busy || !config} title={tr("Khôi phục model của plan đã chọn")}>{tr("Đặt lại")}</button>}</div>
+                  {showAnyModel && <ModelSearchToggle search={search} disabled={busy || !config} />}
+                  <div className="model-fields">
+                    {showOcrModels && roles.slice(0, advanced ? roles.length : 6).map(([role, label, description]) => <div className="model-field" key={role}><span className="model-label" title={description}>{label}</span><ModelSelect label={label} role={role} value={models[role] ?? ''} restrict options={ocrOptions} disabled={busy || !config} onChange={value => setModels(current => ({ ...current, [role]: value }))} /></div>)}
+                    {showEvalOcrModels && roles.filter(([role]) => role.startsWith('mark_')).map(([role, label, description]) => <div className="model-field" key={role}><span className="model-label" title={description}>{label}</span><ModelSelect label={label} role={role} value={models[role] ?? ''} restrict options={ocrOptions} disabled={busy || !config} onChange={value => setModels(current => ({ ...current, [role]: value }))} /></div>)}
+                    {showJudgeModel && <div className="model-field"><span className="model-label">Translation judge</span><ModelSelect label="Translation judge" role="translation_judge" value={models.translation_judge ?? ''} restrict options={judgeOptions} disabled={busy || !config} onChange={value => setModels(current => ({ ...current, translation_judge: value }))} /></div>}
+                  </div>
+                  {!showAnyModel && <p className="setting-help">{tr("Chế độ Fast chỉ dùng mô hình dịch cục bộ theo ngôn ngữ, không gọi API ngoài.")}</p>}
+                  {showOcrModels && <button type="button" className="advanced-toggle" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>{advanced ? tr("Thu gọn cài đặt nâng cao") : tr("Cài đặt nâng cao")}<ChevronDown size={14} className={advanced ? 'rotated' : ''} /></button>}
+                </div>
                 {config && !config.local_models_installed && (plan === 'free' || isTranslation && mode !== 'evaluate_translation') && <div className="local-warning"><CircleHelp size={15} /><span>{tr("Cần bật local models và weights để dùng nhánh xử lý này.")} <button onClick={() => setHelpOpen(true)}>{tr("Xem hướng dẫn")}</button></span></div>}
                 <div className="settings-note"><LockKeyhole size={13} /><p>{tr("Key và lịch sử lưu trong trình duyệt. Backend chỉ giữ dữ liệu tạm khi xử lý; OpenRouter được gọi trực tiếp từ trình duyệt.")}</p></div>
               </div>}
