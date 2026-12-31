@@ -137,7 +137,7 @@ def _segment_tall_page(img: Image.Image) -> list[Image.Image]:
 
 
 def recognize_crnn(img: Image.Image) -> LocalOCRResult:
-    """Recognize a raw page with the single SOURCE_A CRNN-CTC model."""
+    """Recognize a prepared page with the CRNN-CTC model."""
     started = time.perf_counter()
     try:
         if os.getenv("NUQTA_RUNTIME") == "gguf" and os.getenv("CRNN_CHILD") != "1":
@@ -276,7 +276,6 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
     """Run the saved Nuqta LoRA adapter on segmented page lines."""
     global _NUQTA_ADAPTER_CACHE
     import torch
-    import preprocess as document_preprocess
     from peft import PeftModel
     from transformers import AutoModelForMultimodalLM, AutoProcessor
 
@@ -315,9 +314,6 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
             crops = detected
     lines, loop_detected = [], False
     for index, crop in enumerate(crops, 1):
-        prepared = document_preprocess.preprocess_document(
-            crop, target_width=2000, apply_orientation=False,
-        ).image
         fragment_prompt = NUQTA_PROMPT + (
             " This is a cropped text fragment. Return only its visible text, "
             "even if incomplete. Do not add a heading or continue the sentence."
@@ -327,7 +323,7 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
         ]}]
         prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         inputs = processor(
-            images=[_nuqta_line_canvas(prepared)], text=[prompt], return_tensors="pt",
+            images=[_nuqta_line_canvas(crop)], text=[prompt], return_tensors="pt",
         ).to(model.device)
         with torch.inference_mode():
             output = model.generate(
@@ -352,6 +348,7 @@ def _recognize_nuqta_adapter(img: Image.Image, adapter: Path) -> NuqtaResult:
 
 
 def recognize_finetuned_nuqta(img: Image.Image) -> NuqtaResult:
+    """Segment an already enhanced page. Only fit the line canvas after cropping."""
     adapter = Path(os.getenv("NUQTA_ADAPTER_DIR") or PROJECT_DIR / "models" / "nuqta-finetuned")
     if os.getenv("NUQTA_RUNTIME", "transformers") == "gguf":
         return _recognize_nuqta_gguf(img, adapter.expanduser().resolve())
@@ -361,7 +358,6 @@ def recognize_finetuned_nuqta(img: Image.Image) -> NuqtaResult:
 def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
     """Run merged user weights with mmap, without importing Torch in this process."""
     import main
-    import preprocess as document_preprocess
 
     started = time.perf_counter()
     engine = "Fine-tuned Nuqta Arabic OCR 0.8B (GGUF)"
@@ -375,6 +371,7 @@ def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
         engine = f"Fine-tuned Nuqta Arabic OCR 0.8B (GGUF {provenance.get('quantization', 'quantized')})"
         if not model.is_file() or not projector.is_file():
             raise FileNotFoundError("Missing merged Nuqta GGUF model or projector.")
+        img = main.line_view(img)
         bands = main.segment_line_bands(img)
         # Pixel-based segmentation avoids loading the Torch CRNN segmenter
         # alongside a second inference process on small-memory hosts.
@@ -385,8 +382,7 @@ def _recognize_nuqta_gguf(img: Image.Image, directory: Path) -> NuqtaResult:
             response_path = Path(temporary) / "response.txt"
             for index in range(1, count + 1):
                 crop = main.crop_visual_line(img, bands, index - 1, count) if bands else img
-                prepared = document_preprocess.preprocess_document(crop, target_width=1000, apply_orientation=False).image
-                _nuqta_line_canvas(prepared).save(path)
+                _nuqta_line_canvas(crop).save(path)
                 response_path.unlink(missing_ok=True)
                 command = [executable, "-m", str(model), "--mmproj", str(projector), "--image", str(path),
                     "-p", NUQTA_PROMPT, "-t", "1", "-tb", "1", "-c", os.getenv("NUQTA_CONTEXT", "512"),

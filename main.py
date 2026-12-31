@@ -24,6 +24,8 @@ import sys
 import unicodedata
 from pathlib import Path
 
+import cv2
+import numpy as np
 from PIL import Image, ImageOps
 
 import calculate_cost
@@ -94,6 +96,7 @@ def source_signature(path: str | Path) -> dict:
 def find_cached_ocr_output(
     path: str | Path,
     document_mode: str = "mixed",
+    preprocess_method: str | None = None,
 ) -> Path | None:
     """Return a reusable managed OCR result, or None when it may be stale."""
     input_path = resolve_input_path(path)
@@ -121,10 +124,14 @@ def find_cached_ocr_output(
         and report_path is None
     ):
         return None
+    if report_path is None and preprocess_method is not None:
+        return None
     if report_path is not None:
         try:
             report = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
+            return None
+        if preprocess_method is not None and report.get("preprocessing", {}).get("method", "classic") != preprocess_method:
             return None
         if input_path.suffix.lower() not in convert.IMAGE_EXTENSIONS:
             recorded_mode = report.get("document_mode", "mixed")
@@ -156,69 +163,83 @@ def similarity(left: str, right: str) -> float:
     return difflib.SequenceMatcher(None, norm(left), norm(right), autojunk=False).ratio()
 
 
-def preprocess_for_ocr(img: Image.Image) -> preprocess.PreprocessResult:
+def preprocess_for_ocr(img: Image.Image, method: str = preprocess.DEFAULT_METHOD) -> preprocess.PreprocessResult:
     """Run local document cleanup without any orientation correction."""
-    return preprocess.preprocess_document(img, apply_orientation=False)
+    return preprocess.preprocess_document(img, apply_orientation=False, method=method)
+
+
+def _ink_preview(img: Image.Image) -> np.ndarray:
+    scale = min(1.0, 1000 / img.width, 2500 / img.height)
+    size = (max(1, round(img.width * scale)), max(1, round(img.height * scale)))
+    gray = ImageOps.autocontrast(img.convert("L").resize(size))
+    return (np.asarray(gray) < 170).astype(np.uint8)
+
+
+def line_view(img: Image.Image) -> Image.Image:
+    """Straighten sloping baselines for rechecks only, keeping the page OCR unchanged."""
+    ink = _ink_preview(img)
+    height, width = ink.shape
+    if min(height, width) < 80:
+        return img
+
+    def strength(angle: float) -> float:
+        transform = cv2.getRotationMatrix2D((width / 2, height / 2), angle, 1)
+        rotated = cv2.warpAffine(ink, transform, (width, height), flags=cv2.INTER_NEAREST)
+        counts = rotated.sum(axis=1, dtype=np.float32)
+        smoothed = cv2.GaussianBlur(counts[:, None], (1, 0), 3)
+        return float(np.sum(smoothed ** 2))
+
+    baseline = strength(0)
+    score, angle = max((strength(i / 2), i / 2) for i in range(-12, 13) if i)
+    if score <= baseline * 1.10:
+        return img
+    return img.rotate(angle, Image.Resampling.BICUBIC, expand=True, fillcolor="white")
 
 
 def segment_line_bands(img: Image.Image) -> list[tuple[int, int]]:
-    """Find visual text-line bands from pixels, not model-reported coordinates."""
-    original_width, original_height = img.size
-    scale = min(1.0, 1600 / max(1, original_width))
-    width = max(1, round(original_width * scale))
-    height = max(1, round(original_height * scale))
-    gray = ImageOps.autocontrast(img.convert("L").resize((width, height)))
-    pixels = gray.load()
-    row_ink_counts = []
-    for y in range(height):
-        dark_pixels = sum(1 for x in range(width) if pixels[x, y] < 170)
-        row_ink_counts.append(dark_pixels)
+    """Separate overlapping ascenders and descenders at valleys in the ink profile."""
+    ink = _ink_preview(img)
+    height, width = ink.shape
+    rows = ink.sum(axis=1, dtype=np.float32)
+    floor = float(np.percentile(rows, 10))
+    active = np.flatnonzero(rows > floor + max(2, width * 0.003))
+    if not active.size:
+        return []
 
-    # A fixed threshold fails badly on noisy scans: almost every row contains
-    # a few dark scanner artifacts. The lower row-count percentile estimates
-    # that noise floor while retaining clean-page behavior.
-    sorted_counts = sorted(row_ink_counts)
-    noise_floor = sorted_counts[int((len(sorted_counts) - 1) * 0.30)]
-    minimum_ink = max(3, round(width * 0.005), noise_floor)
-    active_rows = [count >= minimum_ink for count in row_ink_counts]
+    # Smooth at a fraction of typical character height so isolated dots don't
+    # become extra lines. Keep weaker peaks for short first and last lines.
+    _, _, stats, _ = cv2.connectedComponentsWithStats(ink)
+    heights = stats[1:, cv2.CC_STAT_HEIGHT]
+    heights = heights[(stats[1:, cv2.CC_STAT_AREA] > 12) & (heights > 4) & (heights < height / 2)]
+    sigma = float(np.clip(np.percentile(heights, 70) * 0.38, 2, 16)) if heights.size else 3.0
+    profile = cv2.GaussianBlur(np.maximum(rows - floor, 0)[:, None], (1, 0), sigma,
+                               borderType=cv2.BORDER_CONSTANT).ravel()
+    padded = np.pad(profile, 1)
+    maxima = np.flatnonzero((profile > padded[:-2]) & (profile >= padded[2:]) &
+                            (profile > max(1.5, profile.max() * 0.07)))
+    peaks = []
+    for y in maxima:
+        # Reject shallow dips between the upper and lower parts of one line.
+        if peaks:
+            last = peaks[-1]
+            valley = profile[last:y].min()
+            if y - last < 3 * sigma or valley > 0.70 * min(profile[last], profile[y]):
+                if profile[y] > profile[last]:
+                    peaks[-1] = y
+                continue
+        peaks.append(y)
 
-    raw_bands = []
-    start = None
-    for y, active in enumerate(active_rows + [False]):
-        if active and start is None:
-            start = y
-        elif not active and start is not None:
-            if y - start >= 2:
-                raw_bands.append([start, y])
-            start = None
-
-    join_gap = max(2, round(height * 0.0025))
-    joined = []
-    for top, bottom in raw_bands:
-        if joined and top - joined[-1][1] <= join_gap:
-            joined[-1][1] = bottom
-        else:
-            joined.append([top, bottom])
-    y_scale = original_height / height
-    return [
-        (max(0, round(top * y_scale)), min(original_height, round(bottom * y_scale)))
-        for top, bottom in joined
-    ]
-
-
-def fit_bands_to_line_count(
-    bands: list[tuple[int, int]], expected_count: int
-) -> list[tuple[int, int]]:
-    """Merge over-segmented components until they match the OCR line count."""
-    fitted = [list(band) for band in bands]
-    while expected_count > 0 and len(fitted) > expected_count:
-        merge_at = min(
-            range(len(fitted) - 1),
-            key=lambda index: fitted[index + 1][0] - fitted[index][1],
-        )
-        fitted[merge_at][1] = fitted[merge_at + 1][1]
-        del fitted[merge_at + 1]
-    return [tuple(band) for band in fitted]
+    cuts = [0]
+    for left, right in zip(peaks, peaks[1:]):
+        cuts.append(int(left + np.argmin(profile[left:right])))
+    cuts.append(height)
+    bands = []
+    for top, bottom in zip(cuts, cuts[1:]):
+        occupied = active[(active >= top) & (active < bottom)]
+        if occupied.size >= 2:
+            bands.append((round(int(occupied[0]) * img.height / height),
+                          round((int(occupied[-1]) + 1) * img.height / height)))
+    return bands
 
 
 def crop_visual_line(
@@ -227,11 +248,10 @@ def crop_visual_line(
     ordinal: int,
     total_blocks: int,
 ) -> Image.Image:
-    if total_blocks <= 1 or not bands:
+    if total_blocks <= 1 or len(bands) != total_blocks or not 0 <= ordinal < total_blocks:
         return img
-    index = 0 if total_blocks <= 1 else round(ordinal / (total_blocks - 1) * (len(bands) - 1))
-    top, bottom = bands[max(0, min(len(bands) - 1, index))]
-    padding = max(12, round(img.height * 0.008))
+    top, bottom = bands[ordinal]
+    padding = max(4, round((bottom - top) * 0.20))
     return img.crop((0, max(0, top - padding), img.width, min(img.height, bottom + padding)))
 
 
@@ -290,9 +310,74 @@ def align(a: list[str], b: list[str]) -> list[dict]:
     return aligned
 
 
+def _supported_line(result: dict, a: str, b: str) -> bool:
+    """Reject multi-line replies, unrelated crops and losses of agreed digits."""
+    text = result["text"].strip()
+    if not result["supported"] or not text or len(text.splitlines()) != 1:
+        return False
+    if contains_abstention(text) and not (contains_abstention(a) and contains_abstention(b)):
+        return False
+    digits = re.findall(r"\d+", a)
+    if digits == re.findall(r"\d+", b) and digits != re.findall(r"\d+", text):
+        return False
+    return max(similarity(text, a), similarity(text, b)) >= 0.55
+
+
+def resolve_lines(
+    img: Image.Image, bands: list[tuple[int, int]], blocks: list[dict], *, local_only: bool = False,
+) -> list[dict]:
+    """Emit one transcription per block. Preserve rejected alternatives in the report."""
+    final = []
+    # When A merged lines, B may be the only reading with one line per band.
+    # Use that layout for fallbacks to avoid repeating the adjacent B-only text.
+    b_matches_layout = len(bands) == len(blocks) and all(row["b"] for row in blocks)
+    for ordinal, block in enumerate(blocks):
+        a, b, status = block["a"], block["b"], block["status"]
+        base = {"similarity": block["similarity"]}
+        if local_only:
+            flag = "local_agreed" if status == "agree" else "local_unverified"
+            final.append({"text": b or a, "flag": flag, **base})
+            continue
+        if status == "single_source":
+            final.append({"text": a or b, "flag": "single_source_a" if a else "single_source_b", **base})
+            continue
+
+        # A blank or fragmentary B cannot displace a fuller primary reading.
+        prefer_b = contains_abstention(a) and not contains_abstention(b) and (
+            block["similarity"] >= 0.55 or not UNCLEAR_RE.sub("", a).strip()
+        )
+        if b_matches_layout and not contains_abstention(b):
+            neighbors = blocks[max(0, ordinal - 1):ordinal + 2]
+            if len(a) > len(b) * 1.5 and any(not row["a"] for row in neighbors):
+                prefer_b = True
+        fallback = b if prefer_b else a
+        digit_conflict = re.findall(r"\d+", a) != re.findall(r"\d+", b)
+        if status == "agree" and not digit_conflict and random.random() >= AUDIT_RATE:
+            final.append({"text": a, "flag": "agreed", **base})
+            continue
+        if status == "abstention" and not digit_conflict and (prefer_b or not contains_abstention(a)):
+            final.append({"text": fallback, "flag": "single_source_b" if prefer_b else "single_source_a", **base})
+            continue
+
+        # No proportional mapping: one missed line can shift every subsequent crop.
+        if len(bands) != len(blocks) and len(blocks) > 1:
+            result = {"error": "line count mismatch", "supported": False, "text": ""}
+        else:
+            crop = crop_visual_line(img, bands, ordinal, len(blocks))
+            result = paid_ocr.recheck(crop, block)
+        if _supported_line(result, a, b):
+            flag = "corrected_by_audit" if status == "agree" and not digit_conflict else "corrected"
+            final.append({"text": result["text"].strip(), "flag": flag, **base})
+        else:
+            final.append({"text": fallback, "flag": "unresolved", "candidates": [a, b],
+                          "error": result.get("error", "unverified recheck"), **base})
+    return final
+
+
 def process(
     path: str,
     *,
+    preprocess_method: str = preprocess.DEFAULT_METHOD,
     log_dir: Path | None = None,
     output_path: Path | None = None,
     artifact_name: str | None = None,
@@ -316,7 +401,7 @@ def process(
         output_path = Path(output_path).resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    prepared = preprocess_for_ocr(raw_img)
+    prepared = preprocess_for_ocr(raw_img, preprocess_method)
     img = prepared.image
 
     # Đảm bảo đường dẫn tuyệt đối, chuẩn chuỗi string tránh lỗi Errno 22
@@ -359,7 +444,7 @@ def process(
             raise
         remote_error = str(exc)
         print(f"Remote OCR unavailable. Using CRNN-CTC as model A: {exc}", flush=True)
-        crnn = free_ocr.recognize_crnn(raw_img)
+        crnn = free_ocr.recognize_crnn(img)
         a = crnn.lines
         primary_model = crnn.engine
         if crnn.error:
@@ -367,7 +452,7 @@ def process(
         crop_route = {"attempted": False, "selected": "local_only", "reason": remote_error}
     secondary_model = paid_ocr.MODEL_SECONDARY
     if paid_ocr.ACTIVE_MODEL_PROFILE == "free":
-        nuqta = free_ocr.recognize_finetuned_nuqta(raw_img)
+        nuqta = free_ocr.recognize_finetuned_nuqta(img)
         if not nuqta.lines:
             if not a:
                 raise RuntimeError(f"Both OCR candidates are unavailable; Nuqta: {nuqta.error}")
@@ -379,58 +464,10 @@ def process(
     (log_dir / f"{artifact_name}_modelA.txt").write_text("\n".join(a), encoding="utf-8")
     (log_dir / f"{artifact_name}_modelB.txt").write_text("\n".join(b), encoding="utf-8")
 
+    view = line_view(img)
+    bands = segment_line_bands(view)
     blocks = align(a, b)
-    raw_bands = segment_line_bands(img)
-    bands = fit_bands_to_line_count(raw_bands, max(len(a), len(b), len(blocks)))
-    final = []
-    short_text = 0 < max(len(" ".join(a).split()), len(" ".join(b).split())) < 50
-    for ordinal, block in enumerate(blocks):
-        base = {"similarity": block["similarity"]}
-        if remote_error:
-            # Keep both local candidates in logs. Nuqta supplies disputed text
-            # when no online visual judge is available.
-            text = block["b"] or block["a"]
-            flag = "local_agreed" if block["status"] == "agree" else "local_unverified"
-            final.append({"text": text, "flag": flag, **base})
-            continue
-        if block["status"] == "agree":
-            if random.random() < AUDIT_RATE:
-                result = paid_ocr.recheck(
-                    (img if short_text else crop_visual_line(img, bands, ordinal, len(blocks))), block
-                )
-                if result["supported"] and norm(result["text"]) != norm(block["a"]):
-                    final.append({"text": result["text"], "flag": "corrected_by_audit", **base})
-                    continue
-            final.append({"text": block["a"], "flag": "agreed", **base})
-            continue
-
-        if block["status"] == "abstention":
-            if contains_abstention(block["a"]):
-                text, flag = block["b"], "single_source_b"
-            else:
-                text, flag = block["a"], "single_source_a"
-            final.append({"text": text, "flag": flag, **base})
-            continue
-
-        if block["status"] == "single_source":
-            text = block["a"] or block["b"]
-            flag = "single_source_a" if block["a"] else "single_source_b"
-            final.append({"text": text, "flag": flag, **base})
-            continue
-
-        result = paid_ocr.recheck(
-            (img if short_text else crop_visual_line(img, bands, ordinal, len(blocks))), block
-        )
-        if result["supported"] and result["text"]:
-            final.append({"text": result["text"], "flag": "corrected", **base})
-        else:
-            unresolved = {
-                "text": f"[[UNRESOLVED | A: {block['a']} | B: {block['b']}]]",
-                "flag": "unresolved", **base,
-            }
-            if result.get("error"):
-                unresolved["error"] = result["error"]
-            final.append(unresolved)
+    final = resolve_lines(view, bands, blocks, local_only=bool(remote_error))
 
     output_path.write_text("\n".join(item["text"] for item in final), encoding="utf-8")
     output = {
@@ -455,7 +492,9 @@ def process(
             "boxes": [box.as_dict() for box in paragraph_boxes],
         },
         "crop_route": crop_route,
-        "detected_line_bands": len(raw_bands),
+        "detected_line_bands": len(bands),
+        "line_view_size": view.size,
+        "line_bands": bands,
         "lines": final,
     }
     (log_dir / f"{artifact_name}.final.json").write_text(
@@ -562,6 +601,7 @@ def process_document(
     path: str,
     use_evolution: bool = True,
     document_mode: str = "mixed",
+    preprocess_method: str = preprocess.DEFAULT_METHOD,
 ) -> Path:
     """Process documents in mixed extraction mode or full-page OCR mode."""
     if document_mode not in DOCUMENT_MODES:
@@ -600,6 +640,7 @@ def process_document(
         part.content.save(source_image, format="PNG")
         candidate_path = process(
             str(source_image),
+            preprocess_method=preprocess_method,
             log_dir=part_log_dir,
             output_path=part_log_dir / f"{part_name}_ocr.txt",
             artifact_name=part_name,
@@ -654,6 +695,7 @@ def process_document(
     report = {
         "input": report_path(input_path),
         "input_type": input_path.suffix.lower(),
+        "preprocessing": {"method": preprocess_method},
         "source_signature": source_signature(input_path),
         "infer_unclear": paid_ocr.INFER_UNCLEAR,
         "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
@@ -678,6 +720,7 @@ def process_input(
     path: str,
     use_evolution: bool = True,
     document_mode: str = "mixed",
+    preprocess_method: str = preprocess.DEFAULT_METHOD,
 ) -> Path:
     """Dispatch a regular image or a supported document through the pipeline."""
     input_path = resolve_input_path(path)
@@ -686,12 +729,13 @@ def process_input(
         supported = ", ".join(sorted(convert.SUPPORTED_EXTENSIONS))
         raise ValueError(f"Unsupported input type {extension!r}. Supported: {supported}")
     if extension in convert.IMAGE_EXTENSIONS:
-        candidate = process(str(input_path))
+        candidate = process(str(input_path), preprocess_method=preprocess_method)
         return evolve(str(input_path), candidate) if use_evolution else candidate
     return process_document(
         str(input_path),
         use_evolution=use_evolution,
         document_mode=document_mode,
+        preprocess_method=preprocess_method,
     )
 
 
@@ -731,13 +775,13 @@ def translate_output(
     return result
 
 
-def preprocess_only(path: str) -> Path:
+def preprocess_only(path: str, method: str = preprocess.DEFAULT_METHOD) -> Path:
     """Write an OCR-ready image and metadata without making any API calls."""
     input_path = resolve_input_path(path)
     if input_path.suffix.lower() not in convert.IMAGE_EXTENSIONS:
         raise ValueError("--preprocess-only currently accepts image files only")
     with Image.open(input_path) as opened:
-        result = preprocess_for_ocr(opened.convert("RGB"))
+        result = preprocess_for_ocr(opened.convert("RGB"), method)
     boxes, quality = preprocess.detect_arabic_paragraphs(result)
     artifact_name = sanitize_artifact_name(input_path.stem)
     log_dir, _ = artifact_directories(input_path)
@@ -750,7 +794,7 @@ def preprocess_only(path: str) -> Path:
                 "input": report_path(input_path),
                 "output": report_path(output_path),
                 "infer_unclear": paid_ocr.INFER_UNCLEAR,
-        "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
+                "model_profile": paid_ocr.ACTIVE_MODEL_PROFILE,
                 "preprocessing": result.metadata,
                 "paragraph_detection": {
                     "quality": quality.as_dict(),
@@ -776,6 +820,11 @@ if __name__ == "__main__":
         "--no-evolve",
         action="store_true",
         help="skip the two retry prompts and profile-selected visual adjudication",
+    )
+    parser.add_argument(
+        "--preprocess-method",
+        choices=preprocess.OCR_METHODS,
+        help=f"image enhancement for OCR (default: {preprocess.DEFAULT_METHOD})",
     )
     parser.add_argument(
         "--preprocess-only",
@@ -837,14 +886,16 @@ if __name__ == "__main__":
     if args.preprocess_only and args.translate:
         parser.error("--translate cannot be combined with --preprocess-only")
     for input_path in args.inputs:
+        method = args.preprocess_method or preprocess.DEFAULT_METHOD
         if args.preprocess_only:
-            preprocess_only(input_path)
+            preprocess_only(input_path, method)
         else:
             final_text_path = None
             if args.translate and not args.force_ocr:
                 final_text_path = find_cached_ocr_output(
                     input_path,
                     document_mode=args.document_mode,
+                    preprocess_method=args.preprocess_method,
                 )
                 if final_text_path is not None:
                     print(f"{input_path}: using existing OCR output -> {final_text_path}")
@@ -853,6 +904,7 @@ if __name__ == "__main__":
                     input_path,
                     use_evolution=not args.no_evolve,
                     document_mode=args.document_mode,
+                    preprocess_method=method,
                 )
             for target_language in args.translate or []:
                 translate_output(

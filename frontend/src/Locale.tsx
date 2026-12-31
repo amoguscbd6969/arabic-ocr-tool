@@ -2,6 +2,17 @@ import { createContext, useContext } from 'react';
 
 export const LanguageContext = createContext<'vi' | 'en' | 'ar'>('vi');
 const dictionary: Record<string, [string, string]> = {
+  'Tiền xử lý ảnh': ['Image preprocessing', 'معالجة الصورة مسبقًا'],
+  'Nền sạch': ['Clean paper', 'خلفية نقية'],
+  'Cổ điển': ['Classic', 'تقليدي'],
+  'Giữ màu': ['Color', 'ملوّن'],
+  'Mẫu viết tay': ['Handwriting sample', 'عينة بخط اليد'],
+  'Mẫu chữ in': ['Print sample', 'عينة مطبوعة'],
+  'Xem chữ viết tay': ['Show handwriting', 'عرض خط اليد'],
+  'Xem chữ in': ['Show print', 'عرض النص المطبوع'],
+  'Làm trắng nền giấy và tăng độ nét của chữ viết tay.': ['Whiten the paper and sharpen handwriting.', 'تبييض خلفية الورق وزيادة وضوح خط اليد.'],
+  'Tăng tương phản theo vùng, giữ các mức xám của nét mờ.': ['Boost local contrast and retain gray tones in faint strokes.', 'زيادة التباين الموضعي والحفاظ على تدرجات الخطوط الباهتة.'],
+  'Cân bằng nền giấy, giữ màu mực và con dấu.': ['Even out the paper background and keep ink and stamp colors.', 'توحيد خلفية الورق والحفاظ على ألوان الحبر والأختام.'],
   'Nhà cung cấp': ['Provider', 'مزود الخدمة'],
   'Tạo key tại provider': ['Create a provider key', 'إنشاء مفتاح لدى المزود'],
   'Các API key đã lưu': ['Saved API keys', 'مفاتيح API المحفوظة'],

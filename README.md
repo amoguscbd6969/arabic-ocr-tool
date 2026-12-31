@@ -99,11 +99,11 @@ python main.py report.pdf --document-mode full-ocr
 | Profile | Purpose | Typical models |
 |---|---|---|
 | `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
-| `--lite` (default) | Low-cost default | Claude Haiku 5.5 primary and GPT-6 Luna secondary OCR |
+| `--lite` (default) | Low-cost default | Claude Haiku 5.5 primary and ByteDance Seed 2.0 Mini secondary OCR |
 | `--high` | Higher quality | Claude Haiku 5.5 for light tasks, GPT-6 Luna as secondary OCR, Sonnet 5.5 for difficult OCR, Opus 5.5 for adjudication |
 | `--max` | Highest quality and cost | Gemini 4 Carbon and Claude Fable 5.2 |
 
-The lite and high profiles use GPT-6 Luna as secondary OCR. Ling 3.0 Flash VL has been retired. Consult OpenRouter for current prices and calculate_cost.py for estimates.
+Consult OpenRouter for current prices and `calculate_cost.py` for estimates.
 
 The free OCR profile uses online vision model A and fine-tuned Nuqta LoRA B. Routes are Nemotron 3.5 Super VL, Gemma 4 31B, then openrouter/free. CRNN-CTC replaces A if all routes fail. Offline disagreements prefer available Nuqta text and carry local_unverified flags. Remote evaluation is skipped after an outage.
 
@@ -302,11 +302,10 @@ Lines are globally aligned through dynamic programming. Gap cost is `0.45`; norm
 
 #### Step 6: Resolving disagreement
 
-- `agree`: keep A and audit a random 5%.
-- `abstention`: if one model abstains, prefer the other.
-- `single_source`: retain the only line but record its source.
-- `dispute`: project the aligned block onto detected image bands, crop it, and visually recheck that line.
-- Failed recheck: preserve both versions as `[[UNRESOLVED | A: ... | B: ...]]` rather than silently guessing.
+- Keep A on agreement and audit a random 5%. Conflicting digits always trigger verification.
+- Retain single-source lines. A B-only reading can replace an unclear A when it matches the readable text or A is entirely unclear.
+- Straighten a copy of the image and separate lines at minima in the smoothed ink density. For multiple lines, recheck crops only when the band count matches the aligned blocks.
+- If verification fails, keep one reading in the draft and store both candidates under the `unresolved` flag in the JSON report.
 
 #### Step 7: Evolutionary prompting
 

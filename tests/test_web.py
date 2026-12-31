@@ -39,6 +39,14 @@ class BrowserPrivacyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Options(models=self.models, api_key="should-never-be-submitted")
 
+    def test_preprocess_options_match_the_ocr_pipeline(self):
+        import preprocess
+        self.assertEqual(Options(models=self.models).preprocess_method, preprocess.DEFAULT_METHOD)
+        for method in preprocess.OCR_METHODS:
+            self.assertEqual(Options(models=self.models, preprocess_method=method).preprocess_method, method)
+        with self.assertRaises(ValueError):
+            Options(models=self.models, preprocess_method="unknown")
+
     def test_origin_csrf_and_owner_isolation(self):
         options = {"models": self.models, "mode": "evaluate_translation", "source_text": "source", "candidate_text": "candidate"}
         self.assertEqual(self.client.post("/api/jobs", data={"options": json.dumps(options)}, headers={"origin": "https://other.invalid"}).status_code, 403)

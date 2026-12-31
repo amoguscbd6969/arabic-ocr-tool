@@ -13,6 +13,9 @@ import cv2
 import numpy as np
 from PIL import Image
 
+OCR_METHODS = ("paper", "classic", "color")
+DEFAULT_METHOD = OCR_METHODS[0]
+
 
 @dataclass
 class ParagraphBox:
@@ -248,12 +251,43 @@ def _deskew(image: np.ndarray) -> tuple[np.ndarray, float]:
     return rotated, angle
 
 
+def _paper_level(channel: np.ndarray) -> np.ndarray:
+    """Estimate uneven paper illumination without tracing individual pen strokes."""
+    height, width = channel.shape[:2]
+    small = cv2.resize(channel, (max(1, width // 4), max(1, height // 4)), interpolation=cv2.INTER_AREA)
+    size = max(7, min(31, (min(height, width) // 80) | 1))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    paper = cv2.morphologyEx(small, cv2.MORPH_CLOSE, kernel)
+    paper = cv2.GaussianBlur(paper, (0, 0), size / 3)
+    return cv2.resize(np.maximum(paper, 32), (width, height), interpolation=cv2.INTER_LINEAR)
+
+
+def _enhance(image: np.ndarray, method: str) -> np.ndarray:
+    if method == "color":
+        clean = cv2.divide(image, _paper_level(image), scale=252)
+        return cv2.addWeighted(clean, 1.75, cv2.GaussianBlur(clean, (0, 0), 1.6), -0.5, -60)
+    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    if method == "classic":
+        background_kernel = max(31, (min(gray.shape) // 12) | 1)
+        background = cv2.GaussianBlur(gray, (background_kernel, background_kernel), 0)
+        normalized = cv2.divide(gray, np.maximum(background, 1), scale=245)
+        enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(normalized)
+        return cv2.addWeighted(enhanced, 1.45, cv2.GaussianBlur(enhanced, (0, 0), 1.0), -0.45, 0)
+    # Whiten near-paper tones without hard thresholding thin strokes and dots.
+    clean = cv2.divide(gray, _paper_level(gray), scale=255)
+    sharp = cv2.addWeighted(clean, 1.6, cv2.GaussianBlur(clean, (0, 0), 1.5), -0.6, 0)
+    return cv2.LUT(sharp, np.clip((np.arange(256) - 245) * 1.65 + 255, 0, 255).astype(np.uint8))
+
+
 def preprocess_document(
     image: Image.Image,
     target_width: int = 2000,
     apply_orientation: bool = True,
+    method: str = "classic",
 ) -> PreprocessResult:
-    """Perspective-correct, orient, deskew and enhance a document photograph."""
+    """Enhance a page. Keep classic for existing dataset builders. OCR passes its own method."""
+    if method not in OCR_METHODS:
+        raise ValueError(f"Unknown preprocessing method: {method}")
     original = _to_bgr(image)
     original_height, original_width = original.shape[:2]
     # A wide text strip has no reliable page boundary to rectify.
@@ -279,17 +313,12 @@ def preprocess_document(
             interpolation=cv2.INTER_CUBIC,
         )
 
-    gray = cv2.cvtColor(corrected, cv2.COLOR_BGR2GRAY)
-    background_kernel = max(31, (min(gray.shape) // 12) | 1)
-    background = cv2.GaussianBlur(gray, (background_kernel, background_kernel), 0)
-    normalized = cv2.divide(gray, np.maximum(background, 1), scale=245)
-    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-    enhanced = clahe.apply(normalized)
-    blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
-    enhanced = cv2.addWeighted(enhanced, 1.45, blurred, -0.45, 0)
-    binary = _binary_ink(enhanced)
+    enhanced = _enhance(corrected, method)
+    luminance = enhanced if enhanced.ndim == 2 else cv2.cvtColor(enhanced, cv2.COLOR_BGR2GRAY)
+    binary = _binary_ink(luminance)
 
     metadata = {
+        "method": method,
         "original_width": original_width,
         "original_height": original_height,
         "output_width": int(enhanced.shape[1]),
@@ -301,8 +330,8 @@ def preprocess_document(
         "orientation_confidence": round(orientation_confidence, 4),
         "orientation_scores": orientation_scores,
         "deskew_angle": round(skew_angle, 4),
-        "blur_variance": round(float(cv2.Laplacian(enhanced, cv2.CV_64F).var()), 2),
-        "contrast_std": round(float(enhanced.std()), 2),
+        "blur_variance": round(float(cv2.Laplacian(luminance, cv2.CV_32F).var()), 2),
+        "contrast_std": round(float(luminance.std()), 2),
         "low_resolution_input": original_width < 1200,
     }
     return PreprocessResult(_to_pil(enhanced), binary, metadata)

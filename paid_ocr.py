@@ -35,7 +35,7 @@ PAID_MODEL_PROFILES = {
         "classifier": "anthropic/claude-haiku-5.5",
         "printed": "anthropic/claude-haiku-5.5",
         "handwritten": "anthropic/claude-haiku-5.5",
-        "secondary": "openai/gpt-6-luna",
+        "secondary": "bytedance-seed/seed-2.0-mini",
         "recheck": "anthropic/claude-haiku-5.5",
         "crop": "anthropic/claude-haiku-5.5",
         "crop_judge": "anthropic/claude-haiku-5.5",
@@ -406,12 +406,18 @@ def printed_ocr_with_optional_crops(
 
 
 def recheck(crop: Image.Image, block: dict) -> dict:
-    prompt = RECHECK_PROMPT.format(a=block["a"] or "(nothing)", b=block["b"] or "(nothing)") + "\n" + SHORT_TEXT_GUIDANCE
+    prompt = (
+        RECHECK_PROMPT.format(a=block["a"] or "(nothing)", b=block["b"] or "(nothing)")
+        + "\nRead only the central line. Ignore fragments from adjacent lines at the edges. "
+        "Check letter dots, hamza, spacing and numerals against the image. "
+        "Keep the spelling as written, including unusual spelling. Return one line only.\n"
+        + SHORT_TEXT_GUIDANCE
+    )
     try:
         result = parse_json(chat(MODEL_RECHECK, prompt, [crop]))
         return {
-            "supported": bool(result.get("supported")),
-            "text": str(result.get("text", "")).strip(),
+            "supported": result.get("supported") is True,
+            "text": result["text"].strip() if isinstance(result.get("text"), str) else "",
         }
     except Exception as exc:
         message = f"recheck failed: {exc}"

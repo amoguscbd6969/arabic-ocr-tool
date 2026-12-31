@@ -13,6 +13,7 @@ PRICES_PER_MILLION_USD = {
     "anthropic/claude-sonnet-5.5": {"input": 2.00, "output": 10.00},
     "anthropic/claude-opus-5.5": {"input": 4.00, "output": 20.00},
     "openai/gpt-6-luna": {"input": 0.10, "output": 0.50},
+    "bytedance-seed/seed-2.0-mini": {"input": 0.10, "output": 0.40},
     "openai/gpt-6-astra-pro": {"input": 10.00, "output": 50.00},
     "meta/muse-ember": {"input": 0.10, "output": 0.50},
     "google/gemini-4-carbon": {"input": 2.00, "output": 10.00},

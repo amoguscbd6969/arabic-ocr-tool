@@ -103,11 +103,11 @@ python main.py report.pdf --document-mode full-ocr
 | Profile | Mục tiêu | Model điển hình |
 |---|---|---|
 | `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
-| `--lite` (mặc định) | Chi phí thấp, mặc định | Claude Haiku 5.5 làm OCR chính, GPT-6 Luna làm OCR phụ |
+| `--lite` (mặc định) | Chi phí thấp, mặc định | Claude Haiku 5.5 làm OCR chính, ByteDance Seed 2.0 Mini làm OCR phụ |
 | `--high` | Chất lượng cao | Claude Haiku 5.5 cho tác vụ nhẹ, GPT-6 Luna làm OCR phụ, Sonnet 5.5 cho OCR khó, Opus 5.5 để phân xử |
 | `--max` | Chất lượng cao nhất, chi phí cao | Gemini 4 Carbon và Claude Fable 5.2 |
 
-Các profile lite và high dùng GPT-6 Luna làm OCR phụ. Ling 3.0 Flash VL đã ngừng phục vụ. Xem OpenRouter để biết giá hiện tại và calculate_cost.py để xem ước tính.
+Xem OpenRouter để biết giá hiện tại và `calculate_cost.py` để xem ước tính.
 
 Profile --free dùng model thị giác online làm A và Nuqta LoRA đã fine-tune làm B. Route lần lượt là Nemotron 3.5 Super VL, Gemma 4 31B và openrouter/free. Khi tất cả lỗi, CRNN-CTC thay A. Dòng bất đồng offline ưu tiên Nuqta nếu có và mang cờ local_unverified. Pipeline bỏ đánh giá online khi các route đã lỗi.
 
@@ -332,13 +332,10 @@ Hai danh sách dòng được căn chỉnh toàn cục bằng dynamic programmin
 
 #### Bước 6: Xử lý bất đồng
 
-Mỗi block sau căn chỉnh được xử lý theo trạng thái:
-
-- `agree`: giữ bản A; 5% số dòng đồng thuận được audit ngẫu nhiên.
-- `abstention`: một model báo không rõ, ưu tiên model còn lại.
-- `single_source`: giữ dòng duy nhất nhưng gắn cờ nguồn.
-- `dispute`: dùng phép chiếu vị trí dòng lên các line band phát hiện từ ảnh, crop vùng tương ứng và yêu cầu model recheck đúng một dòng.
-- Recheck thất bại: giữ cả A/B trong marker `[[UNRESOLVED | A: ... | B: ...]]` thay vì âm thầm đoán.
+- Khi hai bản đồng thuận, giữ A và kiểm tra ngẫu nhiên 5% số dòng. Nếu chữ số khác nhau, luôn chuyển sang bước xác minh.
+- Giữ dòng chỉ có một nguồn. Nếu A báo không rõ, ưu tiên B khi B khớp phần đọc được hoặc A hoàn toàn không đọc được.
+- Chỉnh nghiêng trên bản sao của ảnh, làm mượt mật độ mực theo hàng rồi tách dòng tại vùng ít mực. Với nhiều dòng, chỉ kiểm tra ảnh cắt khi số vùng khớp số dòng sau căn chỉnh.
+- Khi không xác minh được, giữ một bản đọc trong bản nháp và lưu cả hai ứng viên với cờ `unresolved` trong báo cáo JSON.
 
 #### Bước 7: Evolutionary prompting
 

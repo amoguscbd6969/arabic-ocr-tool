@@ -8,6 +8,7 @@ import PersonalSettings, { defaultPreferences, personalizedConfig, uiText, type 
 import WorkspaceInput from './WorkspaceInput';
 import SplitPane from './SplitPane';
 import ModelSelect from './ModelSelect';
+import PreprocessPicker, { defaultMethod, storedMethod, type PreprocessMethod } from './PreprocessPicker';
 import WorkspaceOutput from './WorkspaceOutput';
 import useWorkspaces from './useWorkspaces';
 import { createWorkspace, defaultTab, exportText, withResult, type Job, type Workspace } from './workspace';
@@ -54,6 +55,7 @@ export default function App() {
   const [preview, setPreview] = useState('');
   const [target, setTarget] = useState('vi');
   const [documentMode, setDocumentMode] = useState('mixed');
+  const [preprocessMethod, setPreprocessMethod] = useState<PreprocessMethod>(defaultMethod);
   const [translationMode, setTranslationMode] = useState('verified');
   const [inferUnclear, setInferUnclear] = useState(true);
   const [evolution, setEvolution] = useState(true);
@@ -250,6 +252,7 @@ export default function App() {
         if (typeof options.target === 'string') setTarget(options.target);
         if (typeof options.translation_mode === 'string') setTranslationMode(options.translation_mode);
         if (typeof options.document_mode === 'string') setDocumentMode(options.document_mode);
+        if (result.mode === 'ocr' || result.mode === 'ocr_translate') setPreprocessMethod(storedMethod(options.preprocess_method));
         if (typeof options.evolution === 'boolean') setEvolution(options.evolution);
       }
       replace(targetMode, withResult(restored, { ...result, mode: targetMode }));
@@ -321,7 +324,9 @@ export default function App() {
     setSubmitting(true); showError(''); setElapsed(0); setStarted(Date.now());
     try {
       const form = new FormData();
-      const runOptions = { mode, profile: plan, models, target, translation_profile: preferences.translation_profile, free_fallback_models: preferences.free_fallback_models, translation_model: preferences.translation_model, translation_mode: translationMode, document_mode: documentMode, infer_unclear: inferUnclear, evolution, source_text: source, candidate_text: candidate, reference_text: reference };
+      const runOptions = { mode, profile: plan, models, target, translation_profile: preferences.translation_profile, free_fallback_models: preferences.free_fallback_models, translation_model: preferences.translation_model, translation_mode: translationMode, document_mode: documentMode, infer_unclear: inferUnclear, evolution, source_text: source, candidate_text: candidate, reference_text: reference,
+        ...(mode === 'ocr' || mode === 'ocr_translate' ? { preprocess_method: preprocessMethod } : {}),
+      };
       form.append('options', JSON.stringify(runOptions));
       files.forEach(file => form.append('files', file));
       const created = await api<Job>('/jobs', { method: 'POST', headers: { 'X-CSRF-Token': session.csrf }, body: form });
@@ -419,6 +424,7 @@ export default function App() {
                 <div className="setting-label"><label>{tr("Plan xử lý")}</label><span className={`model-count ${plan === 'custom' ? 'custom' : ''}`}>{plan === 'custom' ? tr("Tùy chỉnh") : planInfo[plan].name}</span></div>
                 <div className="plan-picker">{plans.map(item => <button key={item} disabled={busy || !config} className={plan === item ? 'selected' : ''} aria-pressed={plan === item} onClick={() => selectPlan(item)}>{planInfo[item].name}</button>)}</div>
                 <p className="setting-help">{plan === 'custom' ? tr("Model đã được điều chỉnh riêng.") : planInfo[plan].description}</p>
+                {(mode === 'ocr' || mode === 'ocr_translate') && <PreprocessPicker value={preprocessMethod} onChange={setPreprocessMethod} disabled={busy} />}
                 <div className="settings-divider" />
                 {isTranslation && <div className="translation-settings"><label className="field-label" htmlFor="target">{tr("Ngôn ngữ đích")}</label><div className="select-wrap"><select id="target" value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>{languages.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select><ChevronDown size={14} /></div>{mode !== 'evaluate_translation' && <><label className="field-label spaced" htmlFor="translation-mode">{tr("Chế độ dịch")}</label><div className="select-wrap"><select id="translation-mode" value={translationMode} disabled={busy} onChange={event => setTranslationMode(event.target.value)}><option value="verified">{tr("Verified · có kiểm chứng")}</option><option value="fast" disabled={inferUnclear}>{tr("Fast · chỉ dùng local")}</option></select><ChevronDown size={14} /></div></>}<div className="settings-divider" /></div>}
                 <div className="setting-label"><label>{tr("Mô hình")}</label><button className="reset-models" onClick={() => selectPlan(basePlan)} disabled={busy || !config} title={tr("Khôi phục model của plan đã chọn")}>{tr("Đặt lại")}</button></div>

@@ -75,7 +75,10 @@ def execute(payload: dict) -> dict:
     files = [job_dir / "input" / name for name in payload["files"]]
     if mode in {"ocr", "ocr_translate"}:
         for path in files:
-            final = main.process_input(str(path), use_evolution=options["evolution"], document_mode=options["document_mode"])
+            final = main.process_input(
+                str(path), use_evolution=options["evolution"], document_mode=options["document_mode"],
+                preprocess_method=options.get("preprocess_method", main.preprocess.DEFAULT_METHOD),
+            )
             item = {"name": payload["names"][path.name], "text": final.read_text(encoding="utf-8"), "translation": ""}
             if mode == "ocr_translate":
                 translated, report = translate.translate_with_report(item["text"], options["target"], mode=options["translation_mode"])

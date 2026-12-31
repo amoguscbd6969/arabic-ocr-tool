@@ -1,6 +1,7 @@
 """Web gateway for the Arabic OCR pipeline, with optional same-origin SPA hosting."""
 import importlib.util
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -168,6 +169,7 @@ class Options(BaseModel):
     translation_profile: Literal["free", "lite", "high", "max"] = "free"
     translation_mode: Literal["verified", "fast"] = "verified"
     document_mode: Literal["mixed", "full-ocr"] = "mixed"
+    preprocess_method: Literal["paper", "classic", "color"] = "paper"
     infer_unclear: bool = True
     free_fallback_models: list[str] = Field(default_factory=lambda: list(FREE_FALLBACKS), min_length=1, max_length=8)
     translation_model: str = MULTILINGUAL_MODEL
@@ -429,6 +431,8 @@ class FrontendFiles(StaticFiles):
 
 
 def mount_frontend(application, directory):
+    # Some Windows installations have no registered MIME type for the previews.
+    mimetypes.add_type("image/webp", ".webp")
     application.mount("/", FrontendFiles(directory=directory, html=True), name="frontend")
 
 
