@@ -2,6 +2,10 @@ import { createContext, useContext } from 'react';
 
 export const LanguageContext = createContext<'vi' | 'en' | 'ar'>('vi');
 const dictionary: Record<string, [string, string]> = {
+  'Tìm tất cả model': ['Search all models', 'البحث في كل النماذج'],
+  'Đang tải danh mục OpenRouter…': ['Loading OpenRouter catalog…', 'جارٍ تحميل قائمة OpenRouter…'],
+  'Đang dùng danh sách có sẵn vì không tải được OpenRouter.': ['OpenRouter unavailable. Using built-in models.', 'تعذّر تحميل OpenRouter. نعرض القائمة المدمجة.'],
+  'Không có model phù hợp.': ['No matching models.', 'لا توجد نماذج مطابقة.'],
   'Tiền xử lý ảnh': ['Image preprocessing', 'معالجة الصورة مسبقًا'],
   'Nền sạch': ['Clean paper', 'خلفية نقية'],
   'Cổ điển': ['Classic', 'تقليدي'],

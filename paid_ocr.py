@@ -47,7 +47,7 @@ PAID_MODEL_PROFILES = {
         "classifier": "anthropic/claude-haiku-5.5",
         "printed": "anthropic/claude-haiku-5.5",
         "handwritten": "anthropic/claude-sonnet-5.5",
-        "secondary": "openai/gpt-6-luna",
+        "secondary": "bytedance-seed/seed-2.0-mini",
         "recheck": "anthropic/claude-sonnet-5.5",
         "crop": "anthropic/claude-haiku-5.5",
         "crop_judge": "anthropic/claude-haiku-5.5",

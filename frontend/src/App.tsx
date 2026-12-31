@@ -8,6 +8,7 @@ import PersonalSettings, { defaultPreferences, personalizedConfig, uiText, type 
 import WorkspaceInput from './WorkspaceInput';
 import SplitPane from './SplitPane';
 import ModelSelect from './ModelSelect';
+import { ModelSearchToggle, planOptions, useModelSearch } from './ModelSearch';
 import PreprocessPicker, { defaultMethod, storedMethod, type PreprocessMethod } from './PreprocessPicker';
 import WorkspaceOutput from './WorkspaceOutput';
 import useWorkspaces from './useWorkspaces';
@@ -82,6 +83,10 @@ export default function App() {
   const plan = config ? detectPlan(config, models) : 'lite';
   const isTranslation = ['ocr_translate', 'translate', 'evaluate_translation'].includes(mode);
   const hasUpload = ['ocr', 'ocr_translate', 'evaluate_ocr'].includes(mode);
+  const search = useModelSearch();
+  const catalog = rawConfig.current;
+  const ocrOptions = catalog ? planOptions(catalog, basePlan, preferences.free_fallback_models, search.all, search.remote) : [];
+  const judgeOptions = catalog ? planOptions(catalog, preferences.translation_profile, preferences.free_fallback_models, search.all, search.remote, true) : [];
   const isEvaluation = mode.startsWith('evaluate');
 
   useEffect(() => {
@@ -249,6 +254,8 @@ export default function App() {
       if (options) {
         if (typeof options.infer_unclear === 'boolean') setInferUnclear(options.infer_unclear);
         if (options.models) setModels(options.models as Models);
+        const previousPlan = plans.find(p => p === options.profile);
+        if (previousPlan) setBasePlan(previousPlan);
         if (typeof options.target === 'string') setTarget(options.target);
         if (typeof options.translation_mode === 'string') setTranslationMode(options.translation_mode);
         if (typeof options.document_mode === 'string') setDocumentMode(options.document_mode);
@@ -428,8 +435,9 @@ export default function App() {
                 <div className="settings-divider" />
                 {isTranslation && <div className="translation-settings"><label className="field-label" htmlFor="target">{tr("Ngôn ngữ đích")}</label><div className="select-wrap"><select id="target" value={target} disabled={busy} onChange={event => setTarget(event.target.value)}>{languages.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select><ChevronDown size={14} /></div>{mode !== 'evaluate_translation' && <><label className="field-label spaced" htmlFor="translation-mode">{tr("Chế độ dịch")}</label><div className="select-wrap"><select id="translation-mode" value={translationMode} disabled={busy} onChange={event => setTranslationMode(event.target.value)}><option value="verified">{tr("Verified · có kiểm chứng")}</option><option value="fast" disabled={inferUnclear}>{tr("Fast · chỉ dùng local")}</option></select><ChevronDown size={14} /></div></>}<div className="settings-divider" /></div>}
                 <div className="setting-label"><label>{tr("Mô hình")}</label><button className="reset-models" onClick={() => selectPlan(basePlan)} disabled={busy || !config} title={tr("Khôi phục model của plan đã chọn")}>{tr("Đặt lại")}</button></div>
-                <div className="model-fields">{(mode === 'translate' || mode === 'evaluate_translation' ? [] : roles.slice(0, advanced ? roles.length : 6)).map(([role, label, description]) => <div className="model-field" key={role}><span className="model-label" title={description}>{label}</span><ModelSelect label={label} role={role} value={models[role] ?? ''} options={config?.model_catalog ?? config?.model_options.map(id => ({ id })) ?? []} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, [role]: value }))} /></div>)}
-                {isTranslation && <div className="model-field"><span className="model-label">Translation judge</span><ModelSelect label="Translation judge" role="translation_judge" value={models.translation_judge ?? ''} options={config?.model_catalog ?? config?.model_options.map(id => ({ id })) ?? []} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, translation_judge: value }))} /></div>}</div>
+                <ModelSearchToggle search={search} disabled={busy || !config} />
+                <div className="model-fields">{(mode === 'translate' || mode === 'evaluate_translation' ? [] : roles.slice(0, advanced ? roles.length : 6)).map(([role, label, description]) => <div className="model-field" key={role}><span className="model-label" title={description}>{label}</span><ModelSelect label={label} role={role} value={models[role] ?? ''} restrict options={ocrOptions} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, [role]: value }))} /></div>)}
+                {isTranslation && <div className="model-field"><span className="model-label">Translation judge</span><ModelSelect label="Translation judge" role="translation_judge" value={models.translation_judge ?? ''} restrict options={judgeOptions} disabled={busy || !config}  onChange={value => setModels(current => ({ ...current, translation_judge: value }))} /></div>}</div>
                 {hasUpload && <button className="advanced-toggle" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>{advanced ? tr("Thu gọn cài đặt nâng cao") : tr("Cài đặt nâng cao")}<ChevronDown size={14} className={advanced ? 'rotated' : ''} /></button>}
                 {advanced && hasUpload && <div className="advanced-settings"><label className="field-label" htmlFor="document-mode">{tr("Đọc tài liệu")}</label><div className="select-wrap"><select id="document-mode" value={documentMode} disabled={busy} onChange={event => setDocumentMode(event.target.value)}><option value="mixed">{tr("Mixed · ưu tiên text có sẵn")}</option><option value="full-ocr">{tr("Full OCR · đọc toàn bộ trang")}</option></select><ChevronDown size={14} /></div></div>}
                 {mode !== 'translate' && !isEvaluation && <><div className="settings-divider" /><label className="toggle-field"><span><strong>Evolutionary prompting</strong><small>{tr("Blind pass, forensic và kiểm chứng cuối")}</small></span><input type="checkbox" role="switch" checked={evolution} disabled={busy} onChange={event => setEvolution(event.target.checked)} /><span className="toggle-track" /></label></>}

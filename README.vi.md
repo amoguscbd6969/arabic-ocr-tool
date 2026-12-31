@@ -104,7 +104,7 @@ python main.py report.pdf --document-mode full-ocr
 |---|---|---|
 | `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
 | `--lite` (mặc định) | Chi phí thấp, mặc định | Claude Haiku 5.5 làm OCR chính, ByteDance Seed 2.0 Mini làm OCR phụ |
-| `--high` | Chất lượng cao | Claude Haiku 5.5 cho tác vụ nhẹ, GPT-6 Luna làm OCR phụ, Sonnet 5.5 cho OCR khó, Opus 5.5 để phân xử |
+| `--high` | Chất lượng cao | Claude Haiku 5.5 cho tác vụ nhẹ, ByteDance Seed 2.0 Mini làm OCR phụ, Sonnet 5.5 cho OCR khó, Opus 5.5 để phân xử |
 | `--max` | Chất lượng cao nhất, chi phí cao | Gemini 4 Carbon và Claude Fable 5.2 |
 
 Xem OpenRouter để biết giá hiện tại và `calculate_cost.py` để xem ước tính.

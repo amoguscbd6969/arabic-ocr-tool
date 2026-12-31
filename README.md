@@ -100,7 +100,7 @@ python main.py report.pdf --document-mode full-ocr
 |---|---|---|
 | `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
 | `--lite` (default) | Low-cost default | Claude Haiku 5.5 primary and ByteDance Seed 2.0 Mini secondary OCR |
-| `--high` | Higher quality | Claude Haiku 5.5 for light tasks, GPT-6 Luna as secondary OCR, Sonnet 5.5 for difficult OCR, Opus 5.5 for adjudication |
+| `--high` | Higher quality | Claude Haiku 5.5 for light tasks, ByteDance Seed 2.0 Mini as secondary OCR, Sonnet 5.5 for difficult OCR, Opus 5.5 for adjudication |
 | `--max` | Highest quality and cost | Gemini 4 Carbon and Claude Fable 5.2 |
 
 Consult OpenRouter for current prices and `calculate_cost.py` for estimates.

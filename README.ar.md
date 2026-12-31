@@ -99,7 +99,7 @@ python main.py report.pdf --document-mode full-ocr
 |---|---|---|
 | `--free` | Online vision A + Nuqta LoRA B | CRNN-CTC fallback |
 | `--lite` (الافتراضي) | تكلفة منخفضة | Claude Haiku 5.5 للمرور الأساسي وByteDance Seed 2.0 Mini للمرور الثانوي |
-| `--high` | جودة أعلى | Claude Haiku 5.5 للمهام الخفيفة، وGPT-6 Luna للمرور الثانوي، وSonnet 5.5 للصور الصعبة، وOpus 5.5 للتحكيم |
+| `--high` | جودة أعلى | Claude Haiku 5.5 للمهام الخفيفة، وByteDance Seed 2.0 Mini للمرور الثانوي، وSonnet 5.5 للصور الصعبة، وOpus 5.5 للتحكيم |
 | `--max` | أعلى جودة وتكلفة | Gemini 4 Carbon وClaude Fable 5.2 |
 
 راجع OpenRouter للأسعار الحالية و`calculate_cost.py` للتقديرات.
